@@ -28,7 +28,7 @@ See [Atom for Antigravity CLI](#atom-for-antigravity-cli) and the full guide in 
 
 Atom is a community project, driven by
 [r/google_antigravity](https://www.reddit.com/r/google_antigravity/). Its skins
-were designed by members there; see [Community & Credits](#community--credits).
+were ideated by members there; see [Community & Credits](#community--credits).
 
 - **19 animated states:** Code-generated `150×120` lossless WebP sprite sheets with 60fps `140 ms` crossfades and a `1.2 s` minimum dwell so rapid tool steps don't flicker.
 - **Sustained moods (`angry` & `sad`):** Frustration or insults tint Atom red/blue with tilted `\ /` or `/ \` eyes across every working animation until the reply finishes.
@@ -402,12 +402,12 @@ y≈222, so every state lines up. If a haze shows around the sprite, raise
 ## Community & Credits
 
 Atom is driven by the community at
-[r/google_antigravity](https://www.reddit.com/r/google_antigravity/): skins,
+[r/google_antigravity](https://www.reddit.com/r/google_antigravity/): skin
 ideas, art, memes and testing all come from there.
 
-**Skin designs**
+**Skin ideas**
 
-| Skin | Designed by |
+| Skin | Ideated by |
 | --- | --- |
 | Atom V2 (the default) | [u/AaverageRed](https://www.reddit.com/user/AaverageRed/) |
 | base qt. | [u/Mental-Armadillo3320](https://www.reddit.com/user/Mental-Armadillo3320/) |
