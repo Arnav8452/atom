@@ -17,6 +17,22 @@ import atom_hook  # noqa: E402
 import atom_launch  # noqa: E402
 from tools import trigger_state  # noqa: E402
 
+_REAL_HOME = atom_launch.HOME
+_TEST_HOME: tempfile.TemporaryDirectory | None = None
+
+
+def setUpModule() -> None:
+    # log() appends to HOME/launcher.log: keep tests out of the user's real ~/.antigravity-atom.
+    global _TEST_HOME
+    _TEST_HOME = tempfile.TemporaryDirectory()
+    atom_launch.HOME = Path(_TEST_HOME.name)
+
+
+def tearDownModule() -> None:
+    atom_launch.HOME = _REAL_HOME
+    if _TEST_HOME is not None:
+        _TEST_HOME.cleanup()
+
 
 @unittest.skipIf(os.name == "nt", "Cdp reads raw pipe fds (POSIX); Windows bridges them via SocketCdp (WindowsPipeTests)")
 class CdpTests(unittest.TestCase):
@@ -314,6 +330,55 @@ class AtomBridgeTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    def _two_skin_assets(self) -> Path:
+        assets = self.home / "assets"
+        for skin in ("atom", "cyber"):
+            sdir = assets / skin
+            sdir.mkdir(parents=True)
+            for st in ("idle", "listening"):
+                (sdir / f"{st}.json").write_text(json.dumps({"w": 150, "h": 120, "cols": 1, "durations": [80], "loop": [0, 0]}))
+                (sdir / f"{st}.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBPVP8 ")
+        return assets
+
+    def _probe(self, atom: "atom_launch.Atom", cdp: FakeCdp, value) -> None:
+        atom.last_resync["s1"] = time.monotonic() - (atom_launch.RESYNC_SEC + 1.0)
+        cdp.sent.clear()
+        atom.poll()
+        probe = next(i for m, p, _, i in cdp.sent if m == "Runtime.evaluate" and p.get("expression", "").startswith("window.__atom?{n:"))
+        cdp.sent.clear()
+        atom.handle({"id": probe, "result": {"result": {"value": value}}})
+
+    def test_skin_change_reregisters_the_reload_script(self) -> None:
+        assets = self._two_skin_assets()
+        atom_launch.save_prefs(self.home, {"skin": "atom"})
+        cdp = FakeCdp()
+        atom = atom_launch.Atom(cdp, state=atom_launch.StateReader(self.home), assets_dir=assets)
+        atom.handle({"method": "Target.targetCreated",
+                     "params": {"targetInfo": {"targetId": "t1", "type": "page", "url": "http://127.0.0.1:43210/"}}})
+        attach_id = cdp.sent[-1][3]
+        cdp.sent.clear()
+        atom.handle({"id": attach_id, "result": {"sessionId": "s1"}})
+        add_id = next(i for m, _, _, i in cdp.sent if m == "Page.addScriptToEvaluateOnNewDocument")
+        first_probe = next(i for m, p, _, i in cdp.sent if p.get("expression", "").startswith("window.__atom?{n:"))
+        atom.handle({"id": add_id, "result": {"identifier": "script-1"}})
+        atom.handle({"id": first_probe, "result": {"result": {"value": {"n": "atom", "f": 1}}}})
+        self._probe(atom, cdp, {"n": "cyber", "f": 0})  # user picked "cyber"
+        removed = [p for m, p, s, _ in cdp.sent if m == "Page.removeScriptToEvaluateOnNewDocument"]
+        self.assertEqual(removed, [{"identifier": "script-1"}])
+        added = [p["source"] for m, p, s, _ in cdp.sent if m == "Page.addScriptToEvaluateOnNewDocument"]
+        self.assertTrue(added and 'const DEFAULT_SKIN="cyber";' in added[-1])
+
+    def test_attached_page_navigating_off_the_hub_is_detached(self) -> None:
+        cdp = FakeCdp()
+        atom = atom_launch.Atom(cdp, state=atom_launch.StateReader(self.home))
+        atom.sessions["t1"] = "s1"
+        atom.ready_sessions.add("s1")
+        atom.handle({"method": "Target.targetInfoChanged",
+                     "params": {"targetInfo": {"targetId": "t1", "type": "page", "url": "https://example.com/"}}})
+        self.assertEqual([(m, p) for m, p, _, _ in cdp.sent], [("Target.detachFromTarget", {"sessionId": "s1"})])
+        self.assertNotIn("t1", atom.sessions)
+        self.assertNotIn("s1", atom.ready_sessions)
+
     def test_bootstrap_is_lightweight_and_on_demand_skin_works(self) -> None:
         cdp = FakeCdp()
         sr = atom_launch.StateReader(self.home)
@@ -575,7 +640,10 @@ class AtomBridgeTests(unittest.TestCase):
             probe2_id = cdp.sent[0][3]
             cdp.sent.clear()
             atom.handle({"id": probe2_id, "result": {"result": {"value": "cyber"}}})
-            evals2 = [p["expression"] for _, p, _, _ in cdp.sent]
+            evals2 = [p["expression"] for m, p, _, _ in cdp.sent if m == "Runtime.evaluate"]
+            # The reload script is re-registered so a page reload boots "cyber" too
+            newdoc = [p["source"] for m, p, _, _ in cdp.sent if m == "Page.addScriptToEvaluateOnNewDocument"]
+            self.assertTrue(newdoc and 'const DEFAULT_SKIN="cyber";' in newdoc[-1])
             self.assertFalse(any('__loadState("cyber","idle",' in e for e in evals2))
             self.assertTrue(any('__loadState("cyber","listening",' in e for e in evals2))
             self.assertTrue(any('__atom.__markSynced("cyber")' in e for e in evals2))
@@ -749,6 +817,28 @@ class WindowsPipeTests(unittest.TestCase):
     def test_spawn_missing_binary_raises_file_not_found(self) -> None:
         with self.assertRaises(FileNotFoundError):
             atom_launch.spawn_with_pipe_fds([str(ROOT / "no-such-antigravity.exe")])
+
+
+class HousekeepingTests(unittest.TestCase):
+    def test_prune_temp_files_and_launcher_log(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "convs").mkdir()
+            now = time.time()
+            old = home / "convs" / ".c1.json.42.tmp"
+            fresh = home / ".limits.json.43.tmp"
+            keep = home / "convs" / "c1.json"
+            for p in (old, fresh, keep):
+                p.write_text("{}")
+            os.utime(old, (now - 2 * 86400, now - 2 * 86400))
+            os.utime(keep, (now - 2 * 86400, now - 2 * 86400))
+            self.assertEqual(atom_launch.prune_temp_files(home, now), 1)
+            self.assertFalse(old.exists())
+            self.assertTrue(fresh.exists() and keep.exists())
+
+            with mock.patch.object(atom_launch, "HOME", home), mock.patch.object(sys, "stderr", None):
+                atom_launch.log("launcher started: test")
+            self.assertIn("launcher started: test", (home / "launcher.log").read_text(encoding="utf-8"))
 
 
 class PreviewToolsTests(unittest.TestCase):

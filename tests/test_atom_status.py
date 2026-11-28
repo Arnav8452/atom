@@ -432,6 +432,19 @@ class WindowsPythonTests(unittest.TestCase):
             self.assertEqual(atom_cli_setup.default_python(windows=True), "python")
 
 
+class PruneTests(unittest.TestCase):
+    def test_prune_stale_files_keeps_view_and_fresh_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            now = 1_000_000.0
+            for name, age in (("old.json", 2 * 86400), (".x.json.1.tmp", 2 * 86400), ("new.json", 60),
+                              ("view.json", 9 * 86400), ("notes.txt", 9 * 86400)):
+                p = os.path.join(tmp, name)
+                Path(p).write_text("{}")
+                os.utime(p, (now - age, now - age))
+            atom_status.prune_stale_files(tmp, now, keep=("view.json",))
+            self.assertEqual(sorted(os.listdir(tmp)), ["new.json", "notes.txt", "view.json"])
+
+
 class SetupTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()

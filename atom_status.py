@@ -475,6 +475,26 @@ def _read_json(path: str) -> dict:
         return {}
 
 
+STALE_FILE_SEC = 24 * 3600
+
+
+def prune_stale_files(folder: str, now: float, keep: tuple = ()) -> None:
+    """Delete day-old per-conversation *.json and leftover .*.tmp files in folder."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for name in names:
+        if name in keep or not (name.endswith(".json") or name.endswith(".tmp")):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            if now - os.path.getmtime(path) > STALE_FILE_SEC:
+                os.unlink(path)
+        except OSError:
+            pass
+
+
 def _write_json(path: str, data: dict) -> None:
     parent = os.path.dirname(path)
     tmp = os.path.join(parent, f".{os.path.basename(path)}.{os.getpid()}.tmp")
@@ -617,6 +637,8 @@ def resolve(payload: dict, home: str = HOME, now: float | None = None, remember:
         detail = f"back at {_fmt_time(back_at, now)}" if back_at else "waiting for quota to reset"
 
     if remember and mem_path:
+        if not memory:  # a new conversation: drop old ones' files
+            prune_stale_files(os.path.join(home, "cli"), now, keep=("view.json",))
         _write_json(mem_path, {
             "busy": busy,
             "reaction": "" if busy else reaction,

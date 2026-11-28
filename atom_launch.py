@@ -242,7 +242,41 @@ EARLY_EXIT_MSG = (
 )
 
 
+LOG_MAX_BYTES = 256 * 1024
+
+
+def prune_temp_files(home: Path, now: float | None = None) -> int:
+    """Remove day-old .*.tmp files a hook left when its watchdog fired mid-write."""
+    now = time.time() if now is None else now
+    removed = 0
+    for folder in (home, home / "convs", home / "cli"):
+        try:
+            for f in folder.glob(".*.tmp"):
+                try:
+                    if now - f.stat().st_mtime > PRUNE_AFTER_SEC:
+                        f.unlink()
+                        removed += 1
+                except OSError:
+                    pass
+        except OSError:
+            pass
+    return removed
+
+
+def _log_to_file(msg: str) -> None:
+    """Keep a short launcher.log: under pythonw (the desktop shortcut) stderr is gone."""
+    try:
+        path = HOME / "launcher.log"
+        if path.is_file() and path.stat().st_size > LOG_MAX_BYTES:
+            path.replace(HOME / "launcher.log.1")
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    except OSError:
+        pass
+
+
 def log(msg: str, color: str = "") -> None:
+    _log_to_file(msg)
     if sys.stderr is None:
         return
     if color and sys.stderr.isatty() and not os.environ.get("NO_COLOR"):
@@ -1641,6 +1675,7 @@ class Atom:
         self.ready_sessions: set[str] = set()
         self.lab_sessions: set[str] = set()
         self.swarm_sessions: set[str] = set()
+        self.newdoc_script_ids: dict[str, str] = {}    # sessionId -> addScriptToEvaluateOnNewDocument id
         self.probing_sessions: set[str] = set()
         self.loading_sessions: dict[str, str] = {}
         self.last_resync: dict[str, float] = {}
@@ -1704,6 +1739,25 @@ class Atom:
         self._reset_session_view(sid, full=True)
         self.probing_sessions.discard(sid)
         self.last_inject.pop(sid, None)
+        self.newdoc_script_ids.pop(sid, None)
+
+    def _add_new_document_script(self, session: str) -> None:
+        """(Re)register the script a reload runs, replacing the one added before."""
+        old = self.newdoc_script_ids.pop(session, None)
+        if old:
+            self.cdp.send("Page.removeScriptToEvaluateOnNewDocument", {"identifier": old}, session)
+
+        def stored(result: dict) -> None:
+            ident = (result or {}).get("identifier")
+            if isinstance(ident, str) and session in self.sessions.values():
+                self.newdoc_script_ids[session] = ident
+
+        self.cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": self.script}, session, then=stored)
+
+    def _refresh_new_document_scripts(self) -> None:
+        """Re-register the reload script so a reload boots the skin the user just picked."""
+        for session in list(self.sessions.values()):
+            self._add_new_document_script(session)
 
     def ensure_preview_state(self, session: str, skin: str, state: str = "idle") -> bool:
         loaded = self.preview_loaded.setdefault(session, set())
@@ -1781,7 +1835,15 @@ class Atom:
             return
         method, params = msg.get("method"), msg.get("params") or {}
         if method in ("Target.targetCreated", "Target.targetInfoChanged"):
-            self.maybe_attach(params.get("targetInfo") or {})
+            info = params.get("targetInfo") or {}
+            tid = info.get("targetId")
+            if tid in self.sessions and not HUB_URL.match(info.get("url", "")):
+                # An attached page navigated off the local hub: stop injecting there.
+                sid = self.sessions.pop(tid)
+                self.cdp.send("Target.detachFromTarget", {"sessionId": sid})
+                self._drop_session(sid)
+                return
+            self.maybe_attach(info)
         elif method in ("Target.targetDestroyed", "Target.detachedFromTarget"):
             tid = params.get("targetId")
             sid = params.get("sessionId")
@@ -1818,7 +1880,7 @@ class Atom:
                 self._reset_session_view(session, full=True)
                 if now_mono - self.last_inject.get(session, 0.0) >= 1.5:
                     self.last_inject[session] = now_mono
-                    self.cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": self.script}, session)
+                    self._add_new_document_script(session)
                     self.cdp.send("Runtime.evaluate", {"expression": self.script}, session)
                 return
 
@@ -1837,6 +1899,7 @@ class Atom:
                     self.saved_skin = val
                     save_prefs(self.state.home, {"skin": val})
                     self.script = build_bootstrap_script(self.skin_names, default_skin=self.saved_skin)
+                    self._refresh_new_document_scripts()
                 self.loading_sessions[session] = val
                 self.session_skin[session] = val
                 self.loaded_states[session] = set()
@@ -1948,7 +2011,7 @@ class Atom:
                 return
             self.sessions[tid] = session
             self.last_inject[session] = time.monotonic()
-            self.cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": self.script}, session)
+            self._add_new_document_script(session)
             self.cdp.send("Runtime.evaluate", {"expression": self.script}, session)
             self.probe_session(session)
             log(f"on the prompt bar of {info.get('url', '').split('#')[0]}")
@@ -2314,6 +2377,7 @@ def main() -> int:
         except OSError:
             pass
     ensure_hooks_installed()
+    prune_temp_files(HOME)
     lock_file = open(HOME / "launcher.lock", "a+", encoding="utf-8")
     is_primary = _acquire_lock(lock_file)
 
