@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -414,6 +415,15 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0)
         for sk in atom_status.SKINS.values():
             self.assertIn(sk["name"], proc.stdout)
+
+
+class WindowsPythonTests(unittest.TestCase):
+    def test_windows_setup_defaults_to_the_py_launcher(self) -> None:
+        self.assertEqual(atom_cli_setup.default_python(windows=False), "python3")
+        with unittest.mock.patch("shutil.which", return_value="C:/Windows/py.exe"):
+            self.assertEqual(atom_cli_setup.default_python(windows=True), "py -3")
+        with unittest.mock.patch("shutil.which", return_value=None):
+            self.assertEqual(atom_cli_setup.default_python(windows=True), "python")
 
 
 class SetupTests(unittest.TestCase):

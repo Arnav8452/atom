@@ -18,7 +18,7 @@ import atom_launch  # noqa: E402
 from tools import trigger_state  # noqa: E402
 
 
-@unittest.skipIf(os.name == "nt", "Cdp pipe transport is POSIX-only; Windows uses WsCdp")
+@unittest.skipIf(os.name == "nt", "Cdp reads raw pipe fds (POSIX); Windows bridges them via SocketCdp (WindowsPipeTests)")
 class CdpTests(unittest.TestCase):
     def test_read_partial_multi_and_malformed(self) -> None:
         app_to_py_r, app_to_py_w = os.pipe()
@@ -666,6 +666,88 @@ class WsCdpTests(unittest.TestCase):
         finally:
             srv_sock.close()
             cli_sock.close()
+
+
+class WindowsPipeTests(unittest.TestCase):
+    """The Windows --remote-debugging-pipe path: no TCP DevTools port."""
+
+    def test_ws_connect_refuses_non_loopback_hosts(self) -> None:
+        with self.assertRaises(OSError):
+            atom_launch.ws_connect("ws://192.0.2.10:9222/devtools/browser/x")
+
+    def test_crt_fd_block_layout(self) -> None:
+        import ctypes
+
+        width = ctypes.sizeof(ctypes.c_void_p)
+        block = atom_launch.crt_fd_block([None, None, None, 0x111, 0x222])
+        self.assertEqual(len(block), 4 + 5 + 5 * width)
+        self.assertEqual(struct.unpack("<i", block[:4])[0], 5)
+        self.assertEqual(list(block[4:9]), [0, 0, 0, 0x09, 0x09])  # FOPEN | FPIPE
+        fmt = "<5Q" if width == 8 else "<5I"
+        handles = struct.unpack(fmt, block[9:])
+        self.assertEqual(handles[3:], (0x111, 0x222))
+        self.assertEqual(handles[0], (1 << (8 * width)) - 1)  # INVALID_HANDLE_VALUE
+
+    def test_socket_cdp_round_trip_over_a_bridged_pipe(self) -> None:
+        to_r, to_w = os.pipe()
+        from_r, from_w = os.pipe()
+        cdp = atom_launch.bridge_pipe(from_r, to_w)
+        try:
+            cdp.send("Target.setDiscoverTargets", {"discover": True})
+            got = b""
+            while not got.endswith(b"\0"):
+                got += os.read(to_r, 4096)
+            self.assertEqual(json.loads(got[:-1])["method"], "Target.setDiscoverTargets")
+            os.write(from_w, json.dumps({"id": 1, "result": {}}).encode() + b"\0")
+            msgs: list = []
+            deadline = time.monotonic() + 5
+            while not msgs and time.monotonic() < deadline:
+                msgs = cdp.read() or []
+                time.sleep(0.01)
+            self.assertEqual(msgs, [{"id": 1, "result": {}}])
+            os.close(from_w)
+            deadline = time.monotonic() + 5
+            res: list | None = []
+            while res is not None and time.monotonic() < deadline:
+                res = cdp.read()
+                time.sleep(0.01)
+            self.assertIsNone(res)  # app closed its end -> channel EOF
+        finally:
+            cdp.close()
+            os.close(to_r)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows-only CreateProcess path")
+    def test_child_gets_devtools_pipe_on_fds_3_and_4(self) -> None:
+        # Stands in for Chromium: the C runtime maps lpReserved2 to fds 3/4.
+        child = (
+            "import os,json\n"
+            "buf=b''\n"
+            "while not buf.endswith(b'\\0'):\n"
+            "    c=os.read(3,4096)\n"
+            "    if not c: raise SystemExit(2)\n"
+            "    buf+=c\n"
+            "m=json.loads(buf[:-1])\n"
+            "os.write(4,json.dumps({'id':m['id'],'result':{'echo':m['method']}}).encode()+b'\\0')\n"
+        )
+        app, read_fd, write_fd = atom_launch.spawn_with_pipe_fds([sys.executable, "-I", "-c", child])
+        cdp = atom_launch.bridge_pipe(read_fd, write_fd)
+        try:
+            cdp.send("Browser.getVersion")
+            msgs: list = []
+            deadline = time.monotonic() + 15
+            while not msgs and time.monotonic() < deadline:
+                msgs = cdp.read() or []
+                time.sleep(0.02)
+            self.assertEqual(msgs, [{"id": 1, "result": {"echo": "Browser.getVersion"}}])
+            self.assertEqual(app.wait(15), 0)
+        finally:
+            app.terminate()
+            cdp.close()
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows-only CreateProcess path")
+    def test_spawn_missing_binary_raises_file_not_found(self) -> None:
+        with self.assertRaises(FileNotFoundError):
+            atom_launch.spawn_with_pipe_fds([str(ROOT / "no-such-antigravity.exe")])
 
 
 class PreviewToolsTests(unittest.TestCase):

@@ -64,10 +64,14 @@ $PywExe = $null
 $cmdPy = Get-Command py -ErrorAction SilentlyContinue
 if ($cmdPy) {
   $HookPy = "py -3"
-  $PyExe = (& py -3 -c "import sys; print(sys.executable)" 2>$null).Trim()
-} else {
+  # Null when `py` exists but no Python 3 is installed; checked below.
+  $pyOut = & py -3 -c "import sys; print(sys.executable)" 2>$null
+  if ($pyOut) { $PyExe = "$pyOut".Trim() }
+}
+if (-not $PyExe) {
   $cmdPython = Get-Command python -ErrorAction SilentlyContinue
-  if ($cmdPython) {
+  # The WindowsApps python.exe is the Microsoft Store stub, not an interpreter.
+  if ($cmdPython -and $cmdPython.Source -notmatch '\\WindowsApps\\') {
     $HookPy = "python"
     $PyExe = $cmdPython.Source
   }
@@ -83,10 +87,14 @@ if (Test-Path $candidatePyw) { $PywExe = $candidatePyw } else { $PywExe = $PyExe
 New-Item -ItemType Directory -Force -Path $PluginDir | Out-Null
 Copy-Item -Force (Join-Path $Root "plugin.json") $PluginDir
 Copy-Item -Force (Join-Path $Root "atom_hook.py") $PluginDir
+# The Antigravity CLI status line and its setup script run from the plugin dir too.
+Copy-Item -Force (Join-Path $Root "atom_status.py") $PluginDir
+Copy-Item -Force (Join-Path $Root "atom_cli_setup.py") $PluginDir
 
 $hooksRaw = Get-Content -Raw (Join-Path $Root "hooks.json")
 $hooksPatched = $hooksRaw -replace "python3 -S -I \./atom_hook\.py", "$HookPy -S -I ./atom_hook.py"
-Set-Content -Path (Join-Path $PluginDir "hooks.json") -Value $hooksPatched -Encoding UTF8
+# Windows PowerShell 5.1's -Encoding UTF8 writes a BOM, which JSON parsers may reject.
+[IO.File]::WriteAllText((Join-Path $PluginDir "hooks.json"), $hooksPatched, (New-Object System.Text.UTF8Encoding $false))
 Say "plugin: $PluginDir (hook command: $HookPy -S -I ./atom_hook.py)"
 
 # 2. Create Start Menu and Desktop shortcuts launching pythonw.exe atom_launch.py

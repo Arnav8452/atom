@@ -28,7 +28,8 @@ Options:
   --style auto|sprite|line   pixel Atom / one line, stacked under agy's line
   --bin DIR             where to put atom-toggle (default ~/.local/bin)
   --color truecolor|256|none
-  --python CMD          interpreter to run (default: python3)
+  --python CMD          interpreter to run (default: python3; on Windows
+                        "py -3" if the py launcher exists, else python)
   --settings PATH       settings.json to edit (default: the CLI's)
 
 Stdlib only.
@@ -291,10 +292,21 @@ def uninstall(path: str, dry_run: bool = False, bin_dir: str | None = None) -> i
     return 0
 
 
+def default_python(windows: bool | None = None) -> str:
+    """python3 on POSIX. On Windows `python3` is often the Microsoft Store
+    stub, so prefer the py launcher (what the hooks use), else python."""
+    windows = os.name == "nt" if windows is None else windows
+    if not windows:
+        return "python3"
+    import shutil
+
+    return "py -3" if shutil.which("py") else "python"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     opts = {
-        "settings": default_settings_path(), "python": "python3", "style": "switch",
+        "settings": default_settings_path(), "python": default_python(), "style": "switch",
         "color": "", "skin": "", "bin": default_bin_dir(),
     }
     flags = set()

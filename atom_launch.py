@@ -3,8 +3,12 @@
 
 Antigravity has no extension point for the chat UI, so this launcher starts
 the app itself with Chromium's --remote-debugging-pipe: a DevTools channel on
-two inherited file descriptors that only this process holds (no TCP port that
-other local programs could reach). Over it, it:
+two inherited file descriptors (3 and 4) that only this process holds, so no
+TCP port is opened that other local programs could reach. On Windows the two
+pipe handles are handed over the way the C runtime expects (STARTUPINFO
+lpReserved2). ATOM_WIN_DEVTOOLS=port falls back to the older loopback
+--remote-debugging-port, which any local process can connect to.
+Over the channel, it:
 
   * finds the app's main window (the hub page served by the local language
     server) and adds atom_inject.js to it, re-adding it on every reload;
@@ -1119,12 +1123,18 @@ class Cdp:
     def flush(self) -> None:
         while self.wbuf:
             try:
-                n = os.write(self.w, self.wbuf)
+                n = self._send(self.wbuf)
             except BlockingIOError:
                 break
             if n <= 0:
                 break
             del self.wbuf[:n]
+
+    def _send(self, data: bytes | bytearray) -> int:
+        return os.write(self.w, data)
+
+    def _recv(self, n: int) -> bytes:
+        return os.read(self.r, n)
 
     def send(self, method: str, params: dict | None = None, session: str | None = None, then=None) -> None:
         self.next_id += 1
@@ -1143,7 +1153,7 @@ class Cdp:
         eof = False
         while True:
             try:
-                chunk = os.read(self.r, 1 << 20)
+                chunk = self._recv(1 << 20)
             except BlockingIOError:
                 break
             if not chunk:
@@ -1174,6 +1184,233 @@ class Cdp:
                 os.close(fd)
             except OSError:
                 pass
+
+
+class SocketCdp(Cdp):
+    """The pipe protocol (NUL-separated JSON) over one end of a socketpair.
+
+    Windows select() only takes sockets, so on Windows two threads copy bytes
+    between the app's anonymous pipes and the other end of the pair.
+    """
+
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        sock.setblocking(False)
+        self.buf = b""
+        self.wbuf = bytearray()
+        self._eof = False
+        self.next_id = 0
+        self.pending: dict[int, Callable[[dict], None]] = {}
+
+    def read_selectable(self) -> socket.socket:  # type: ignore[override]
+        return self.sock
+
+    def write_selectable(self) -> socket.socket:  # type: ignore[override]
+        return self.sock
+
+    def _send(self, data: bytes | bytearray) -> int:
+        return self.sock.send(data)
+
+    def _recv(self, n: int) -> bytes:
+        return self.sock.recv(n)
+
+    def close(self) -> None:
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def bridge_pipe(read_fd: int, write_fd: int) -> SocketCdp:
+    """Join a pipe pair (read from the app, write to the app) to a selectable SocketCdp."""
+    import threading
+
+    ours, theirs = socket.socketpair()
+    theirs.setblocking(True)
+    lock = threading.Lock()
+    running = [2]
+
+    def finished() -> None:
+        with lock:
+            running[0] -= 1
+            last = running[0] == 0
+        if last:  # the second thread to stop closes the shared socket
+            try:
+                theirs.close()
+            except OSError:
+                pass
+
+    def app_to_sock() -> None:
+        try:
+            while True:
+                chunk = os.read(read_fd, 1 << 16)
+                if not chunk:
+                    break
+                theirs.sendall(chunk)
+        except OSError:
+            pass
+        finally:
+            for close in (lambda: theirs.shutdown(socket.SHUT_WR), lambda: os.close(read_fd)):
+                try:
+                    close()
+                except OSError:
+                    pass
+            finished()
+
+    def sock_to_app() -> None:
+        try:
+            while True:
+                chunk = theirs.recv(1 << 16)
+                if not chunk:
+                    break
+                view = memoryview(chunk)
+                while view:
+                    view = view[os.write(write_fd, view):]
+        except OSError:
+            pass
+        finally:
+            try:
+                os.close(write_fd)
+            except OSError:
+                pass
+            finished()
+
+    for fn in (app_to_sock, sock_to_app):
+        threading.Thread(target=fn, name=f"atom-{fn.__name__}", daemon=True).start()
+    return SocketCdp(ours)
+
+
+class WinProcess:
+    """The parts of subprocess.Popen the launcher uses, for a CreateProcessW handle."""
+
+    def __init__(self, handle: int, pid: int) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k32.WaitForSingleObject.restype = wintypes.DWORD
+        k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._k32 = k32
+        self._handle = handle
+        self.pid = pid
+        self.returncode: int | None = None
+
+    def poll(self) -> int | None:
+        return self._wait(0)
+
+    def wait(self, timeout: float | None = None) -> int:
+        rc = self._wait(0xFFFFFFFF if timeout is None else int(timeout * 1000))
+        if rc is None:
+            raise subprocess.TimeoutExpired("Antigravity", timeout or 0)
+        return rc
+
+    def _wait(self, ms: int) -> int | None:
+        import ctypes
+        from ctypes import wintypes
+
+        if self.returncode is not None:
+            return self.returncode
+        if self._k32.WaitForSingleObject(self._handle, ms) != 0:  # not WAIT_OBJECT_0
+            return None
+        code = wintypes.DWORD()
+        self._k32.GetExitCodeProcess(self._handle, ctypes.byref(code))
+        self.returncode = int(code.value)
+        return self.returncode
+
+    def terminate(self) -> None:
+        if self.poll() is None:
+            self._k32.TerminateProcess(self._handle, 1)
+
+    def __del__(self) -> None:
+        try:
+            self._k32.CloseHandle(self._handle)
+        except Exception:
+            pass
+
+
+def crt_fd_block(handles: list[int | None]) -> bytes:
+    """MSVC C runtime lpReserved2 layout: int count, count flag bytes, count HANDLEs.
+
+    At startup the child's C runtime turns entry i into file descriptor i.
+    That is how Chromium finds its --remote-debugging-pipe fds 3 and 4 on
+    Windows (_get_osfhandle(3) / _get_osfhandle(4)).
+    """
+    import ctypes
+
+    fopen_pipe = 0x01 | 0x08  # FOPEN | FPIPE
+    width = ctypes.sizeof(ctypes.c_void_p)
+    invalid = (1 << (8 * width)) - 1  # INVALID_HANDLE_VALUE
+    flags = bytes(fopen_pipe if h is not None else 0 for h in handles)
+    values = [invalid if h is None else h for h in handles]
+    return struct.pack("<i", len(handles)) + flags + struct.pack(f"<{len(handles)}{'Q' if width == 8 else 'I'}", *values)
+
+
+def spawn_with_pipe_fds(argv: list[str]) -> tuple[WinProcess, int, int]:
+    """Start argv (Windows) with fd 3 = pipe from us and fd 4 = pipe to us.
+
+    Returns (process, read_fd, write_fd): the launcher's ends of the pipes.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class STARTUPINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR),
+            ("lpTitle", wintypes.LPWSTR), ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+            ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD), ("dwXCountChars", wintypes.DWORD),
+            ("dwYCountChars", wintypes.DWORD), ("dwFillAttribute", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+            ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD), ("lpReserved2", ctypes.c_void_p),
+            ("hStdInput", wintypes.HANDLE), ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE),
+        ]
+
+    class PROCESS_INFORMATION(ctypes.Structure):
+        _fields_ = [("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
+                    ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD)]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateProcessW.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL,
+        wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(STARTUPINFOW),
+        ctypes.POINTER(PROCESS_INFORMATION),
+    ]
+    k32.CreateProcessW.restype = wintypes.BOOL
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    to_app_r, to_app_w = os.pipe()      # the app reads fd 3
+    from_app_r, from_app_w = os.pipe()  # the app writes fd 4
+    pi = PROCESS_INFORMATION()
+    try:
+        child_in = msvcrt.get_osfhandle(to_app_r)
+        child_out = msvcrt.get_osfhandle(from_app_w)
+        # Only the app's two ends become inheritable. Everything else the
+        # launcher holds stays non-inheritable (PEP 446), so nothing else leaks.
+        os.set_handle_inheritable(child_in, True)
+        os.set_handle_inheritable(child_out, True)
+        block = crt_fd_block([None, None, None, child_in, child_out])
+        buf = ctypes.create_string_buffer(block, len(block))
+        si = STARTUPINFOW()
+        si.cb = ctypes.sizeof(STARTUPINFOW)
+        si.cbReserved2 = len(block)
+        si.lpReserved2 = ctypes.cast(buf, ctypes.c_void_p).value
+        cmdline = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
+        if not k32.CreateProcessW(None, cmdline, None, None, True, 0, None, None, ctypes.byref(si), ctypes.byref(pi)):
+            err = ctypes.get_last_error()
+            if err in (2, 3):  # ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND
+                raise FileNotFoundError(err, ctypes.FormatError(err), argv[0])
+            raise OSError(err, ctypes.FormatError(err))
+    except BaseException:
+        for fd in (to_app_w, from_app_r):
+            os.close(fd)
+        raise
+    finally:
+        # The app holds its own copies now; keeping ours would hold the pipes open forever.
+        os.close(to_app_r)
+        os.close(from_app_w)
+    k32.CloseHandle(pi.hThread)
+    return WinProcess(int(pi.hProcess), int(pi.dwProcessId)), from_app_r, to_app_w
 
 
 def _xor_mask(mask: bytes, payload: bytes) -> bytes:
@@ -1331,6 +1568,9 @@ class WsCdp:
 def ws_connect(ws_url: str) -> WsCdp:
     parsed = urllib.parse.urlparse(ws_url)
     host = parsed.hostname or "127.0.0.1"
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        # Never follow a DevTools endpoint off this machine (local-only invariant).
+        raise OSError(f"refusing non-loopback DevTools endpoint: {host}")
     port = parsed.port or 80
     path = parsed.path or "/"
     if parsed.query:
@@ -1987,7 +2227,12 @@ def _launch_posix(binary: str, args: list[str]) -> tuple[subprocess.Popen, Cdp]:
     return app, Cdp(to_app_w, from_app_r)
 
 
-def _launch_windows(binary: str, args: list[str]) -> tuple[subprocess.Popen, WsCdp | None]:
+def _launch_windows(binary: str, args: list[str]) -> tuple[subprocess.Popen | WinProcess, SocketCdp | WsCdp | None]:
+    if os.environ.get("ATOM_WIN_DEVTOOLS", "").strip().lower() != "port":
+        app, read_fd, write_fd = spawn_with_pipe_fds([binary, "--remote-debugging-pipe", *args])
+        return app, bridge_pipe(read_fd, write_fd)
+    # Opt-in fallback: an unauthenticated loopback port any local process can use.
+    log("ATOM_WIN_DEVTOOLS=port: DevTools is on a loopback TCP port other local programs can reach.", color="33")
     port = _pick_free_port()
     app = subprocess.Popen([binary, f"--remote-debugging-port={port}", *args])
     ws_url = _discover_ws_url(port, app)
@@ -2012,6 +2257,9 @@ def sync_hook_copy(src: Path, target: Path) -> bool:
     files = {
         "plugin.json": (src / "plugin.json").read_bytes(),
         "atom_hook.py": (src / "atom_hook.py").read_bytes(),
+        # The Antigravity CLI status line runs from the plugin dir too (CLI.md).
+        "atom_status.py": (src / "atom_status.py").read_bytes(),
+        "atom_cli_setup.py": (src / "atom_cli_setup.py").read_bytes(),
         "hooks.json": hooks_raw.replace(
             "python3 -S -I ./atom_hook.py", f"{hook_py} -S -I ./atom_hook.py"
         ).encode("utf-8"),
@@ -2076,6 +2324,8 @@ def main() -> int:
         notify_sock, sock_path, port_path = _open_notify_socket(HOME)
 
     binary = app_binary()
+    transport = "port" if sys.platform == "win32" and os.environ.get("ATOM_WIN_DEVTOOLS", "").strip().lower() == "port" else "pipe"
+    log(f"launcher started: {binary} (DevTools {transport}, primary={is_primary})")
     cdp: Cdp | WsCdp | None = None
     try:
         try:
