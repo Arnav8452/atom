@@ -22,6 +22,9 @@
 
 </div>
 
+**New: skins!** Right-click on Atom to open **Atom Lab** and explore the new skins :D
+(Atom V2, Cozy Chibi, base qt. and the Nobility Outfits).
+
 **New: Atom for Antigravity CLI.** Atom also lives in `agy`'s status line, as a
 one-line bar or a big pixel Atom V2 that you switch between with `atom-toggle`.
 See [Atom for Antigravity CLI](#atom-for-antigravity-cli) and the full guide in [CLI.md](CLI.md).
@@ -40,6 +43,7 @@ were ideated by members there; see [Community & Credits](#community--credits).
 | Action | What it does |
 | ------ | ------------ |
 | **Click** | Makes Atom **dance** (when calm and awake) |
+| **Right-click** | Opens **Atom Lab** to explore and switch skins |
 | **`Alt + Click`** | Moves Atom between the **left** and **right** side of the prompt bar |
 | **`Shift + Click`** | Switches skins (when multiple folders exist in `assets/`) |
 
