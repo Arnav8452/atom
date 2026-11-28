@@ -1,3 +1,5 @@
+<!-- Please target the `testing` branch (not `main`): changes are tried there before each release. -->
+
 ## Summary
 
 <!-- Briefly describe what this PR changes and why. -->

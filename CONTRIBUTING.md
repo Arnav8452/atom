@@ -35,8 +35,16 @@ python3 -m unittest discover -s tests -v
 node --test tests/test_atom_inject.mjs
 ```
 
+## Branches
+
+- **`main`** is what users get: the installers, `agy plugin install` and the website all use it.
+- **`testing`** is where pull requests land. Changes are tried there for a while, then `testing` is merged into `main` as a release.
+
+Please open pull requests against **`testing`**. Only urgent fixes for a bug in a release go straight to `main`.
+
 ## Pull Request Checklist
 
+- Target the `testing` branch.
 - Add or update unit tests in `tests/` matching your behavior change.
 - Update `README.md` if you add or change user-facing states, CLI flags, or install steps.
 - If changing sprite sheets, regenerate them with `./tools/build_assets.sh` and inspect visually.
