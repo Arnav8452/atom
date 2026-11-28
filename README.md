@@ -237,10 +237,10 @@ stores or prints your email, paths or prompts. Full guide, troubleshooting and d
 | `working`    | Base       | `PostToolUse`, `PostInvocation`, other active tools             | spinning pixel gears + focused eyes                |
 | `exploring`  | Base       | `PreToolUse` for `read_file` / `grep` / `search_web` / browser  | pixel document + sweeping cyan scan bar            |
 | `running`    | Base       | `PreToolUse` for `run_command` / `bash` / `terminal`            | dark pixel terminal with scrolling emerald lines   |
-| `delegating` | Base       | `PreToolUse` for `invoke_subagent` / `swarm` / `run_workflow`   | 3 orbiting mini-Atom buddies with link dots        |
+| `delegating` | Base       | `PreToolUse` for `invoke_subagent` / `swarm` (`add`/`spawn`) / `run_workflow` | 3 orbiting mini-Atom buddies; spawns mini-Atoms with model outfits & Orchestrator lead |
 | `asking`     | Base       | `PreToolUse` for `ask_question`                                 | speech bubble with pulsing `?` glyph               |
 | `listening`  | Client     | User actively typing in the prompt box (while `idle`/`closed`)  | downward attentive gaze toward the prompt bar      |
-| `watching`   | Base       | `Stop` with `fullyIdle: false` (background tasks still active)  | sweeping eyes + pulsing radar ping                 |
+| `watching`   | Base       | `Stop` with `fullyIdle: false` or `swarm_wait`                  | sweeping eyes + pulsing radar ping                 |
 | `closed`     | Base       | No activity for 5 min, or active model reached its 5-hour / weekly quota limit (wakes immediately on switching to an available model) | sleepy dim blue body + closed eyes + rising `Zzz`  |
 | `dance`      | Reaction   | Click Atom's body                                               | bouncy side-to-side groove, blinks & music notes   |
 | `done`       | Reaction   | `Stop` (`NO_TOOL_CALL`) completing a busy turn                  | victory hop + `^ ^` eyes + pixel confetti          |
@@ -295,6 +295,13 @@ stores or prints your email, paths or prompts. Full guide, troubleshooting and d
   python3 tools/trigger_state.py --clear-limit gemini-3.8-flash
   ```
 
+  Simulate active swarm/subagent mini-Atoms and peer/main messages:
+  ```bash
+  python3 tools/trigger_state.py --swarm 3 --models gemini-4-hydrogen-high,claude-sonnet-4.5,gemini-3-pro
+  python3 tools/trigger_state.py --msg main swarm-worker-1
+  python3 tools/trigger_state.py --swarm 0
+  ```
+
 - **Smooth transitions & dwell time.** Switches finish the current frame cleanly
   and crossfade at 60fps over `140 ms` without fast-forwarding. Busy states
   stay on screen for at least `1.2 s` before switching so rapid tool steps
@@ -325,7 +332,7 @@ flowchart LR
 
 - **Hooks (`plugin.json` + `hooks.json`):** Runs `python3 -S -I ./atom_hook.py <Event>` on 6 lifecycle events (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation`, `Stop`), writes per-conversation state/mood/limit JSON, and wakes the launcher via `notify.sock` (POSIX) or loopback UDP `notify.port` (Windows).
 - **In the CLI (`atom_status.py`):** `agy` runs it as its custom status line with the session state on stdin; it combines that with the same hook files and prints the bar or the big Atom. See [CLI.md](CLI.md#how-it-works).
-- **In-app rendering (`atom_launch.py` + `atom_inject.js`):** Launches Antigravity with `--remote-debugging-pipe` (POSIX) or loopback `--remote-debugging-port` (Windows), injects the `<35 KB` bootstrap, and streams WebP sprites lazily into localhost pages mounting `[data-testid="agent-input-box"]`.
+- **In-app rendering (`atom_launch.py` + `atom_inject.js`):** Launches Antigravity with `--remote-debugging-pipe` (POSIX) or loopback `--remote-debugging-port` (Windows), injects the `<36 KB` bootstrap, and streams WebP sprites lazily into localhost pages mounting `[data-testid="agent-input-box"]` (lazily loading `atom_lab.js` and `atom_swarm.js` on demand).
 
 ## Project Layout
 
@@ -338,6 +345,7 @@ atom_hook.py                    hook -> state/mood/limit files (stdlib, ~20 ms p
 atom_launch.py                  cross-platform launcher & CDP injector (Linux/macOS/Windows)
 atom_inject.js                  in-app mascot renderer, 60fps crossfades, mood & limit sync
 atom_lab.js                     Atom Lab: in-app skin & state playground
+atom_swarm.js                   swarm/subagent mini-Atoms, model outfits, messages & overflow bucket
 atom_status.py                  Antigravity CLI status line: bar & big Atom, skins (stdlib)
 atom_cli_setup.py               turns the CLI status line + atom-toggle on/off (stdlib)
 CLI.md                          Atom for Antigravity CLI guide

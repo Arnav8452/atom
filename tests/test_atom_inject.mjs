@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INJECT_SRC = fs.readFileSync(path.join(ROOT, "atom_inject.js"), "utf8");
 const LAB_SRC = fs.readFileSync(path.join(ROOT, "atom_lab.js"), "utf8");
+const SWARM_SRC = fs.readFileSync(path.join(ROOT, "atom_swarm.js"), "utf8");
 
 function makeHarness({
   withPromptBox = true,
@@ -32,6 +33,8 @@ function makeHarness({
   const createdBitmaps = [];
   const offscreenCount = { count: 0 };
   let occludedModal = null;
+  let popoverNodes = [];
+  let hitTestFn = null;
   const alertNodes = [];
   let barRect = { left: 100, right: 1000, top: 600, bottom: 680, width: 900, height: 80 };
 
@@ -186,8 +189,10 @@ function makeHarness({
     querySelectorAll: (sel) => {
       if (sel === '[data-testid="agent-input-box"]') return boxes;
       if (sel.includes("alert") || sel.includes("quota") || sel.includes("limit")) return alertNodes;
+      if (sel.includes("listbox") || sel.includes("menu")) return popoverNodes;
       return [];
     },
+    elementFromPoint: (x, y) => (hitTestFn ? hitTestFn(x, y) : null),
     addEventListener: (type, fn) => {
       if (!listeners.has(type)) listeners.set(type, new Set());
       listeners.get(type).add(fn);
@@ -368,6 +373,8 @@ function makeHarness({
       for (const fn of [...(listeners.get("input") || [])]) fn({ target });
     },
     setOccludedModal: (modal) => { occludedModal = modal; },
+    setPopovers: (list) => { popoverNodes = list || []; },
+    setElementFromPoint: (fn) => { hitTestFn = fn || null; },
     setBarRect: (r) => { barRect = { ...barRect, ...r }; },
     triggerResize: () => {
       for (const fn of listeners.get("win:resize") || []) fn();
@@ -402,6 +409,11 @@ function makeHarness({
       );
       vm.runInNewContext(labCode, windowObj);
       return docEl.children.find((c) => c.id === "atom-lab") || null;
+    },
+    mountSwarm: () => {
+      vm.runInNewContext(SWARM_SRC, windowObj);
+      const host = docEl.children.find((c) => c.id === "atom-mascot");
+      return host?.shadow?.children.find((c) => c.id === "atom-swarm") || null;
     },
     storage,
     advance,
@@ -1684,6 +1696,580 @@ test("vector drawCurtain renders curved billowing velvet pleats, brass rings, an
   // Holding closed: renders 4-point star sparkles (each star = 4 concave quadratic curves)
   const holding = runCapture({ edge: 20, rodA: 1, hand: false, rustle: 1.2, spark: 1, el: 610, adx: 0, ady: 0, open: false });
   assert.ok(holding.quads.length > closing.quads.length - 4, "expected curved pleats + 4-point star sparkles while holding");
+
+  h.window.__atom.destroy();
+});
+
+test("swarm controller grows main Atom, wears orchestrator & model outfits, squishes on absorb, and rolls overflow bucket", async () => {
+  const h = makeHarness();
+  await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
+  await h.window.__atom.__loadState("v2-wardrobe@orchestrator", "idle", fakeSkinPayload().idle, true);
+  await h.window.__atom.__loadState("v2-wardrobe@hydrogen", "idle", fakeSkinPayload().idle, true);
+  await h.advance(20);
+
+  const baseWidth = h.window.__atom.state.widthCss;
+  const swarmBox = h.mountSwarm();
+  assert.ok(swarmBox, "expected #atom-swarm inside shadow root");
+  const mainHost = h.docEl.children.find((c) => c.id === "atom-mascot");
+  const mainCanvas = mainHost.shadow.querySelector("canvas");
+  const bucketCanvas = swarmBox.children[0];
+
+  h.window.__atom.setSwarm({
+    count: 3,
+    workers: [
+      { id: "w1", state: "thinking", mood: null, variant: "hydrogen", err: false },
+      { id: "w2", state: "typing", mood: null, variant: "neon", err: true },
+      { id: "w3", state: "idle", mood: null, variant: "carbon", err: false },
+    ],
+  });
+  await h.advance(16);
+
+  // Immediately on spawn, mini-Atoms begin near Big Atom's center and Big Atom wears Orchestrator outfit
+  const parseX = (tr) => {
+    const m = /translate\((-?\d+)px/.exec(String(tr || ""));
+    return m ? Number(m[1]) : null;
+  };
+  assert.equal(h.window.__atom.state.swarm.leadSkin, "v2-wardrobe@orchestrator");
+  assert.ok(h.window.__atom.state.skinTransition !== null, "expected built-in red curtain transition when equipping orchestrator outfit");
+  await h.advance(160);
+  assert.ok(h.window.__atom.state.skinTransition !== null);
+  assert.ok(h.fillCalls.some((c) => c.fillStyle === "#d41c2c"), "expected built-in red curtain to render");
+  const startX = parseX(swarmBox.children[2].style.transform);
+  assert.ok(startX !== null && startX >= 0, `expected mini-Atom to emerge from inside Big Atom (x=${startX})`);
+
+  await h.advance(1450);
+  assert.equal(h.window.__atom.state.skinTransition, null);
+
+  const grownState = h.window.__atom.state;
+  assert.ok(grownState.widthCss > baseWidth, `expected grown widthCss (${grownState.widthCss}) > ${baseWidth}`);
+  assert.equal(grownState.swarm.count, 3);
+  assert.equal(grownState.swarm.minis, 3);
+  assert.equal(swarmBox.children.length, 5); // bucketCanvas + fxCanvas + 3 mini-Atom canvases
+  assert.equal(swarmBox.style.display, "block");
+  const arrivedX = parseX(swarmBox.children[2].style.transform);
+  const arrivedSlot2X = parseX(swarmBox.children[4].style.transform);
+  assert.ok(arrivedX < startX, `expected right-aligned mini-Atom to walk left to its slot (${arrivedX} < ${startX})`);
+
+  // Trigger all 3 conversation directions: main->w1, w1->w2, w2->main
+  const fillsBefore = h.fillCalls.length;
+  h.window.__atom.setSwarm({
+    count: 3,
+    workers: [
+      { id: "w1", state: "thinking", mood: null, variant: "hydrogen", err: false },
+      { id: "w2", state: "typing", mood: null, variant: "neon", err: true },
+      { id: "w3", state: "idle", mood: null, variant: "carbon", err: false },
+    ],
+    messages: [
+      { id: "m1", from: "main", to: "w1", ts: 10 },
+      { id: "m2", from: "w1", to: "w2", ts: 11 },
+      { id: "m3", from: "w2", to: "main", ts: 12 },
+    ],
+  });
+  await h.advance(450);
+  assert.equal(h.window.__atom.state.swarm.chats, 3);
+  assert.ok(h.fillCalls.length > fillsBefore, "expected speech bubbles and message packets to draw on fxCanvas");
+
+  await h.advance(1200);
+  assert.equal(h.window.__atom.state.swarm.chats, 0);
+
+  // Test rolling overflow bucket when 8 workers spawn (> MAX_VISIBLE 6 -> 5 visible + +3 bucket)
+  h.window.__atom.setSwarm({
+    count: 8,
+    workers: Array.from({ length: 8 }, (_, i) => ({ id: `ov-${i}`, state: "working", mood: null })),
+    messages: [],
+  });
+  await h.advance(1600);
+  assert.equal(h.window.__atom.state.swarm.minis, 5);
+  assert.equal(h.window.__atom.state.swarm.overflow, 3);
+  assert.equal(bucketCanvas.style.display, "block");
+  const rotM = /rotate\((-?[\d.]+)rad\)/.exec(String(bucketCanvas.style.transform || ""));
+  assert.ok(rotM && Math.abs(Number(rotM[1])) <= 0.06, `expected upright wheeled bucket glide, got ${bucketCanvas.style.transform}`);
+
+  // Narrowing prompt bar dynamically moves more workers into the overflow bucket
+  h.setBarRect({ width: 240, right: 340 });
+  h.triggerResize();
+  await h.advance(50);
+  assert.ok(h.window.__atom.state.swarm.overflow > 3, "expected overflow count to increase on narrow bar");
+  h.setBarRect({ width: 900, right: 1000 });
+  h.triggerResize();
+  await h.advance(50);
+
+  // Finish all workers -> mini-Atoms & bucket return, Big Atom squishes on absorb, then shrinks & removes orchestrator outfit
+  h.window.__atom.setSwarm({ count: 0, workers: [], messages: [] });
+  await h.advance(250);
+  assert.ok(swarmBox.children.length > 2, "expected mini-Atoms to still be walking back / handing off");
+
+  let sawSquish = false;
+  for (let step = 0; step < 45; step++) {
+    await h.advance(100);
+    if (String(mainCanvas.style.transform || "").includes("scale(")) {
+      sawSquish = true;
+    }
+  }
+  assert.ok(sawSquish, "expected Big Atom to squish/bounce while absorbing returning mini-Atoms");
+
+  const doneState = h.window.__atom.state;
+  assert.equal(doneState.widthCss, baseWidth);
+  assert.equal(doneState.swarm.count, 0);
+  assert.equal(doneState.swarm.minis, 0);
+  assert.equal(doneState.swarm.overflow, 0);
+  assert.equal(doneState.swarm.leadSkin, null);
+  assert.equal(bucketCanvas.style.display, "none");
+  assert.equal(swarmBox.children.length, 2); // bucketCanvas + fxCanvas remain hidden
+  assert.equal(swarmBox.style.display, "none");
+
+  // Worker canceled before stagger finishes is removed immediately without teleporting
+  h.window.__atom.setSwarm({
+    count: 2,
+    workers: [
+      { id: "s1", state: "thinking", mood: null },
+      { id: "s2", state: "typing", mood: null },
+    ],
+    messages: [],
+  });
+  await h.advance(16);
+  h.window.__atom.setSwarm({ count: 0, workers: [], messages: [] });
+  await h.advance(1600);
+  assert.equal(swarmBox.children.length, 2);
+
+  h.window.__atom.destroy();
+  assert.equal(swarmBox.removed, true);
+});
+
+test("per-element popover occlusion fades covered minis, bucket, and Big Atom independently and restores when closed", async () => {
+  const h = makeHarness();
+  await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
+  await h.advance(20);
+
+  const swarmBox = h.mountSwarm();
+  const mainHost = h.docEl.children.find((c) => c.id === "atom-mascot");
+  const mainCanvas = mainHost.shadow.querySelector("canvas");
+  const mainHit = mainHost.shadow.querySelector("#hit");
+  const bucketCanvas = swarmBox.children[0];
+
+  // Spawn 8 workers -> 5 visible minis + overflow bucket (+3), prompt bar right=1000
+  h.window.__atom.setSwarm({
+    count: 8,
+    workers: Array.from({ length: 8 }, (_, i) => ({ id: `w${i + 1}`, state: "working", mood: null })),
+    messages: [],
+  });
+  await h.advance(1600);
+
+  const hostTr = /translate\((-?\d+)px,\s*(-?\d+)px\)/.exec(mainHost.style.transform);
+  assert.ok(hostTr, "expected host transform");
+  const hostX = Number(hostTr[1]);
+  const hostY = Number(hostTr[2]);
+  const miniCanvases = swarmBox.children.slice(2);
+  assert.equal(miniCanvases.length, 5);
+
+  const screenXOf = (el) => {
+    const m = /translate\((-?\d+)px/.exec(String(el.style.transform || ""));
+    return m ? hostX + Number(m[1]) : null;
+  };
+  const w1X = screenXOf(miniCanvases[0]);
+  const w2X = screenXOf(miniCanvases[1]);
+  const w5X = screenXOf(miniCanvases[4]);
+  assert.ok(w1X !== null && w5X !== null && w5X < w1X);
+
+  // 1) ARIA listbox popover covering only the outer-left minis (w4, w5) and bucket, leaving w1/w2 & Big Atom visible
+  const listbox = h.createEl("div");
+  listbox.setAttribute("role", "listbox");
+  listbox.getBoundingClientRect = () => ({ left: 20, right: w2X - 8, top: hostY - 20, bottom: 680 });
+  h.setPopovers([listbox]);
+  h.triggerResize();
+  await h.advance(140);
+
+  const occ1 = h.window.__atom.state.swarm.occluded;
+  assert.equal(occ1.main, false);
+  assert.equal(occ1.bucket, true);
+  assert.ok(occ1.minis.includes("w5") && !occ1.minis.includes("w1"));
+  assert.equal(bucketCanvas.style.opacity, "0");
+  assert.equal(miniCanvases[4].style.opacity, "0");
+  assert.equal(miniCanvases[0].style.opacity, "1.000");
+  assert.notEqual(mainCanvas.style.opacity, "0");
+  assert.notEqual(mainHit.style.pointerEvents, "none");
+
+  // 2) Hovering a Usage portal (no ARIA role, appended to body -> detected via elementFromPoint) covering Big Atom + w1..w2
+  h.setPopovers([]);
+  const usageCard = h.createEl("div");
+  usageCard.style.position = "fixed";
+  usageCard.getBoundingClientRect = () => ({ left: w2X - 4, right: hostX + 95, top: hostY - 10, bottom: 690 });
+  const usageInner = h.createEl("span");
+  usageCard.appendChild(usageInner);
+  h.window.document.body.appendChild(usageCard);
+
+  h.setElementFromPoint((px, py) => {
+    const ur = usageCard.getBoundingClientRect();
+    if (px >= ur.left && px <= ur.right && py >= ur.top && py <= ur.bottom) return usageInner;
+    return h.boxes[0];
+  });
+  h.triggerDocEvent("mouseover", {});
+  await h.advance(140);
+
+  const occ2 = h.window.__atom.state.swarm.occluded;
+  assert.equal(occ2.main, true, "expected Big Atom covered by Usage portal");
+  assert.ok(occ2.minis.includes("w1") && occ2.minis.includes("w2"), "expected inner minis covered by Usage portal");
+  assert.equal(occ2.minis.includes("w5"), false, "expected far-left uncovered mini to stay visible");
+  assert.equal(mainCanvas.style.opacity, "0");
+  assert.equal(mainHit.style.pointerEvents, "none");
+  assert.equal(miniCanvases[0].style.opacity, "0");
+  assert.equal(miniCanvases[4].style.opacity, "1.000");
+
+  // 3) Close Usage portal -> everything restores cleanly
+  usageCard.remove();
+  h.setElementFromPoint(null);
+  h.triggerDocEvent("mouseover", {});
+  await h.advance(140);
+
+  const occ3 = h.window.__atom.state.swarm.occluded;
+  assert.equal(occ3.main, false);
+  assert.equal(occ3.bucket, false);
+  assert.equal(occ3.minis.length, 0);
+  assert.equal(mainCanvas.style.opacity, "");
+  assert.equal(mainHit.style.pointerEvents, "auto");
+  assert.equal(miniCanvases[0].style.opacity, "1.000");
+
+  h.window.__atom.destroy();
+  assert.equal(swarmBox.removed, true);
+});
+
+test("bridge.refresh clamps frame on shorter lead outfit sheet without NaN freeze and keeps mood synced", async () => {
+  const b64 = Buffer.from("webp").toString("base64");
+  const longIdle = { webp: b64, w: 200, h: 160, cols: 8, durations: Array(65).fill(50) };
+  const shortOrch = { webp: b64, w: 200, h: 160, cols: 6, durations: Array(30).fill(50) };
+  const h = makeHarness();
+  await h.window.__atom.__loadSkin("atom", { idle: longIdle, typing: { ...longIdle }, thinking: { ...longIdle } });
+  // Advance to frame >= 40 on the 65-frame skin sheet
+  await h.advance(42 * 50);
+  assert.ok(h.window.__atom.state.frame >= 35, `expected frame >= 35, got ${h.window.__atom.state.frame}`);
+
+  h.window.__atom.setMood("angry");
+  h.mountSwarm();
+  await h.window.__atom.__loadState("v2-wardrobe@orchestrator", "idle", shortOrch, true);
+  h.window.__atom.setSwarm({ count: 1, workers: [{ id: "w1", state: "working", mood: null }], messages: [] });
+  await h.advance(16);
+
+  const s1 = h.window.__atom.state;
+  assert.equal(s1.swarm.leadSkin, "v2-wardrobe@orchestrator");
+  assert.ok(Number.isFinite(s1.frame) && s1.frame >= 0 && s1.frame < 30, `expected clamped frame < 30, got ${s1.frame}`);
+  const f1 = s1.frame;
+  await h.advance(250);
+  const f2 = h.window.__atom.state.frame;
+  assert.ok(Number.isFinite(f2) && f2 !== f1, `expected frame to keep advancing (${f1} -> ${f2})`);
+
+  h.window.__atom.destroy();
+});
+
+test("unequipping orchestrator outfit plays built-in red curtain transition and hides swarmBox once minis finish", async () => {
+  const h = makeHarness();
+  await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
+  await h.window.__atom.__loadState("v2-wardrobe@orchestrator", "idle", fakeSkinPayload().idle, true);
+  await h.advance(20);
+
+  const swarmBox = h.mountSwarm();
+  h.window.__atom.setSwarm({ count: 1, workers: [{ id: "w1", state: "working", mood: null }], messages: [] });
+  await h.advance(1600);
+  assert.equal(h.window.__atom.state.skinTransition, null);
+
+  h.window.__atom.setSwarm({ count: 0, workers: [], messages: [] });
+  let sawUnequipCurtain = false;
+  for (let i = 0; i < 60; i++) {
+    await h.advance(60);
+    const st = h.window.__atom.state;
+    if (st.swarm.minis === 0 && st.swarm.leadSkin === null && st.skinTransition !== null) {
+      sawUnequipCurtain = true;
+    }
+  }
+  assert.ok(sawUnequipCurtain, "expected built-in red curtain transition when unequipping orchestrator outfit");
+  assert.equal(h.window.__atom.state.skinTransition, null);
+  assert.equal(swarmBox.style.display, "none");
+
+  h.window.__atom.destroy();
+});
+
+test("early-canceled entering mini tucks without teleporting and leaving bucket ignores fromBucketX and preserves badge", async () => {
+  const h = makeHarness();
+  await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
+  await h.advance(20);
+  const swarmBox = h.mountSwarm();
+  const bucketCanvas = swarmBox.children[0];
+  const parseX = (tr) => {
+    const m = /translate\((-?\d+)px/.exec(String(tr || ""));
+    return m ? Number(m[1]) : null;
+  };
+
+  // (c) Early-canceled entering mini near Big Atom tucks back without jumping outward
+  h.window.__atom.setSwarm({ count: 1, workers: [{ id: "e1", state: "working", mood: null }], messages: [] });
+  await h.advance(16);
+  const miniCanvas = swarmBox.children[2];
+  const initialX = parseX(miniCanvas.style.transform);
+  h.window.__atom.setSwarm({ count: 0, workers: [], messages: [] });
+  await h.advance(32);
+  if (swarmBox.children.length > 2) {
+    const tuckX = parseX(miniCanvas.style.transform);
+    assert.ok(tuckX >= initialX - 8, `expected right-aligned early tuck not to jump left toward hx (${tuckX} vs ${initialX})`);
+  }
+  await h.advance(500);
+  assert.equal(swarmBox.children.length, 2);
+
+  // (d) Leaving bucket: info.overflow is 0, badge stays visible, and new mini spawns from Big Atom rather than departing bucket
+  h.window.__atom.setSwarm({
+    count: 8,
+    workers: Array.from({ length: 8 }, (_, i) => ({ id: `b${i}`, state: "working", mood: null })),
+    messages: [],
+  });
+  await h.advance(1600);
+  const activeBucketX = parseX(bucketCanvas.style.transform);
+  assert.ok(activeBucketX < -50, `expected active bucket far left (${activeBucketX})`);
+
+  h.window.__atom.setSwarm({
+    count: 2,
+    workers: [{ id: "b0", state: "working", mood: null }, { id: "b1", state: "working", mood: null }],
+    messages: [],
+  });
+  await h.advance(32);
+  assert.equal(h.window.__atom.state.swarm.overflow, 0);
+  assert.equal(bucketCanvas.style.display, "block");
+
+  h.window.__atom.setSwarm({
+    count: 3,
+    workers: [
+      { id: "b0", state: "working", mood: null },
+      { id: "b1", state: "working", mood: null },
+      { id: "b-new", state: "working", mood: null },
+    ],
+    messages: [],
+  });
+  await h.advance(300);
+  const newMiniCanvas = swarmBox.children[swarmBox.children.length - 1];
+  const spawnX = parseX(newMiniCanvas.style.transform);
+  assert.ok(spawnX !== null && spawnX >= 0, `expected new mini to emerge from Big Atom (>=0), not leaving bucket (${activeBucketX}), got ${spawnX}`);
+
+  h.window.__atom.destroy();
+});
+
+test("occlude stays inert while host is hidden", async () => {
+  const h = makeHarness();
+  await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
+  await h.advance(20);
+  h.mountSwarm();
+  h.window.__atom.setSwarm({ count: 1, workers: [{ id: "o1", state: "working", mood: null }], messages: [] });
+  await h.advance(800);
+
+  // Hide host by moving bar offscreen
+  h.setBarRect({ width: 0, right: 0 });
+  h.triggerResize();
+  const mainHost = h.docEl.children.find((c) => c.id === "atom-mascot");
+  assert.equal(mainHost.style.display, "none");
+
+  let hitCalls = 0;
+  h.setElementFromPoint(() => { hitCalls++; return null; });
+  h.triggerDocEvent("mouseover", {});
+  h.triggerDocEvent("click", {});
+  await h.advance(250);
+  assert.equal(hitCalls, 0, "expected occlude() and scheduleOcc() not to probe elementFromPoint while host is hidden");
+
+  h.window.__atom.destroy();
+});
+
+test("overflow bucket messages render on fxCanvas and narrow panes collapse cleanly into bucket", async () => {
+  const h = makeHarness();
+  await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
+  await h.advance(20);
+  const swarmBox = h.mountSwarm();
+  const fxCanvas = swarmBox.children[1];
+
+  // 8 workers -> w0..w4 visible, w5..w7 in overflow bucket
+  const workers8 = Array.from({ length: 8 }, (_, i) => ({ id: `w${i}`, state: "working", mood: null }));
+  h.window.__atom.setSwarm({ count: 8, workers: workers8, messages: [] });
+  await h.advance(1400);
+  assert.equal(h.window.__atom.state.swarm.overflow, 3);
+
+  // Main -> overflow worker w7 renders on fxCanvas
+  h.window.__atom.setSwarm({
+    count: 8,
+    workers: workers8,
+    messages: [{ id: "m-ov1", from: "main", to: "w7", ts: 1 }],
+  });
+  await h.advance(120);
+  assert.equal(fxCanvas.style.display, "block");
+
+  // Two overflow workers messaging each other (w6 -> w7) also renders bubble on bucket
+  await h.advance(1600);
+  h.window.__atom.setSwarm({
+    count: 8,
+    workers: workers8,
+    messages: [{ id: "m-ov2", from: "w6", to: "w7", ts: 2 }],
+  });
+  await h.advance(120);
+  assert.equal(fxCanvas.style.display, "block");
+
+  // Narrow bar (<200px) with 3 workers collapses cleanly to 0 minis + "+3" bucket (no slot collision)
+  const workers3 = workers8.slice(0, 3);
+  h.window.__atom.setSwarm({ count: 3, workers: workers3, messages: [] });
+  await h.advance(1200);
+  h.setBarRect({ left: 100, right: 270, width: 170 });
+  h.triggerResize();
+  await h.advance(1200);
+  assert.equal(h.window.__atom.state.swarm.minis, 0);
+  assert.equal(h.window.__atom.state.swarm.overflow, 3);
+
+  // Widening bar expands minis back out from bucket
+  h.setBarRect({ left: 100, right: 1000, width: 900 });
+  h.triggerResize();
+  await h.advance(1200);
+  assert.equal(h.window.__atom.state.swarm.minis, 3);
+  assert.equal(h.window.__atom.state.swarm.overflow, 0);
+
+  h.window.__atom.destroy();
+});
+
+test("Alt+Click side flip mirrors in-flight mini coordinates without crossing Big Atom", async () => {
+  const h = makeHarness();
+  await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
+  await h.advance(20);
+  const swarmBox = h.mountSwarm();
+  const parseX = (tr) => {
+    const m = /translate\((-?\d+)px/.exec(String(tr || ""));
+    return m ? Number(m[1]) : null;
+  };
+
+  // Right-aligned by default -> entering mini walks left (negative X)
+  h.window.__atom.setSwarm({ count: 1, workers: [{ id: "f1", state: "working", mood: null }], messages: [] });
+  await h.advance(300);
+  const miniCanvas = swarmBox.children[2];
+  const beforeX = parseX(miniCanvas.style.transform);
+  assert.ok(beforeX !== null && beforeX < 25, `expected mini moving left on right-aligned bar, got ${beforeX}`);
+
+  // Alt+Click flips align to "left" -> mini should mirror to positive side (> mainW/2) immediately
+  h.triggerHitClick({ altKey: true });
+  await h.advance(32);
+  const afterX = parseX(miniCanvas.style.transform);
+  assert.ok(afterX !== null && afterX > 40, `expected mirrored positive X on left-aligned bar, got ${afterX}`);
+
+  // Complete entering, start leaving, then flip back to "right" mid-leave -> stays on negative side
+  await h.advance(1000);
+  h.window.__atom.setSwarm({ count: 0, workers: [], messages: [] });
+  await h.advance(200);
+  h.triggerHitClick({ altKey: true });
+  await h.advance(32);
+  const leaveRightX = parseX(miniCanvas.style.transform);
+  assert.ok(leaveRightX !== null && leaveRightX < 30, `expected mirrored leaving X on right side, got ${leaveRightX}`);
+
+  h.window.__atom.destroy();
+});
+
+test("manual skin switch mid-swarm overrides orchestrator lead until swarm ends, and worker mood tints independently", async () => {
+  const h = makeHarness({ skinNames: ["atom", "chibi"] });
+  await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
+  await h.window.__atom.__loadSkin("chibi", fakeSkinPayload());
+  await h.window.__atom.__loadState("v2-wardrobe@orchestrator", "idle", fakeSkinPayload().idle, true);
+  await h.window.__atom.__loadState("v2-wardrobe@hydrogen", "idle", fakeSkinPayload().idle, true);
+  await h.window.__atom.__loadState("v2-wardrobe@neon", "idle", fakeSkinPayload().idle, true);
+  await h.advance(20);
+  h.mountSwarm();
+
+  // Start swarm with angry hydrogen worker and calm neon worker
+  h.window.__atom.setSwarm({
+    count: 2,
+    workers: [
+      { id: "m1", state: "working", mood: "angry", variant: "hydrogen" },
+      { id: "m2", state: "working", mood: null, variant: "neon" },
+    ],
+    messages: [],
+  });
+  await h.advance(400);
+  assert.equal(h.window.__atom.state.swarm.leadSkin, "v2-wardrobe@orchestrator");
+  assert.ok(h.offscreenCount.count > 0, "expected per-worker angry mood to trigger mood bitmap recolouring");
+
+  // Manual skin switch mid-swarm releases orchestrator override immediately
+  assert.equal(h.window.__atom.setSkin("chibi"), true);
+  assert.equal(h.window.__atom.state.skin, "chibi");
+  assert.equal(h.window.__atom.state.swarm.leadSkin, null);
+
+  // Clearing swarm and starting a new swarm re-equips orchestrator
+  h.window.__atom.setSwarm({ count: 0, workers: [], messages: [] });
+  await h.advance(3500);
+  h.window.__atom.setSwarm({ count: 1, workers: [{ id: "m3", state: "working", mood: null }], messages: [] });
+  await h.advance(100);
+  assert.equal(h.window.__atom.state.swarm.leadSkin, "v2-wardrobe@orchestrator");
+
+  h.window.__atom.destroy();
+});
+
+test("6->7 rolls +1 bucket to scoop 6th mini into +2, and 7->6 sends +1 bucket back leaving 6th behind", async () => {
+  const h = makeHarness();
+  await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
+  await h.advance(20);
+  const swarmBox = h.mountSwarm();
+  const bucketCanvas = swarmBox.children[0];
+  const parseX = (tr) => {
+    const m = /translate\((-?\d+)px/.exec(String(tr || ""));
+    return m ? Number(m[1]) : null;
+  };
+
+  const mk = (ids) => ids.map((id) => ({ id, state: "working", mood: null }));
+
+  // Start with 6 settled minis (w0..w5), bucket hidden
+  h.window.__atom.setSwarm({ count: 6, workers: mk(["w0", "w1", "w2", "w3", "w4", "w5"]), messages: [] });
+  await h.advance(2000);
+  assert.equal(h.window.__atom.state.swarm.minis, 6);
+  assert.equal(h.window.__atom.state.swarm.overflow, 0);
+  assert.equal(bucketCanvas.style.display, "none");
+  const w5Canvas = swarmBox.children[swarmBox.children.length - 1];
+  const w5SlotX = parseX(w5Canvas.style.transform);
+
+  // 6 -> 7: bucket slides out with +1 & only 1 peeking blue head (#38bdf8), while w5 waits at slot 5 (zIndex 2) and boards bucket
+  h.fillCalls.length = 0;
+  h.window.__atom.setSwarm({ count: 7, workers: mk(["w0", "w1", "w2", "w3", "w4", "w5", "w6"]), messages: [] });
+  await h.advance(80);
+  assert.equal(h.window.__atom.state.swarm.minis, 5);
+  assert.equal(h.window.__atom.state.swarm.overflow, 2);
+  assert.equal(h.window.__atom.state.swarm.bucketDisplay, 1, "expected sliding bucket to start at +1 while 6th mini waits to board");
+  assert.equal(w5Canvas.style.zIndex, "2", "expected boarding mini to render above bucket rim");
+  assert.ok(h.fillCalls.some((c) => c.fillStyle === "#38bdf8"), "expected 1st peeking blue head on +1 bucket");
+  assert.ok(!h.fillCalls.some((c) => c.fillStyle === "#7dd3fc"), "expected NO 2nd peeking blue head before 6th mini boards");
+  assert.equal(parseX(w5Canvas.style.transform), w5SlotX, "expected 6th mini to stay at slot 5 instead of walking back to Big Atom");
+
+  // Once bucket arrives at slot 5 and w5 hops in, bucketDisplay becomes +2 and 2nd blue head appears
+  await h.advance(1600);
+  h.fillCalls.length = 0;
+  await h.advance(32);
+  assert.equal(h.window.__atom.state.swarm.bucketDisplay, 2);
+  assert.ok(h.fillCalls.some((c) => c.fillStyle === "#38bdf8") && h.fillCalls.some((c) => c.fillStyle === "#7dd3fc"), "expected 2 peeking blue heads after 6th mini boards");
+  assert.equal(swarmBox.children.length, 7); // bucket + fx + 5 minis
+  const bucketSlotX = parseX(bucketCanvas.style.transform);
+
+  // 7 -> 6 (w6 finishes, w5 stays): +1 bucket slides back with ONLY 1 peeking blue head, leaving w5 behind at slot 5
+  h.fillCalls.length = 0;
+  h.window.__atom.setSwarm({ count: 6, workers: mk(["w0", "w1", "w2", "w3", "w4", "w5"]), messages: [] });
+  await h.advance(48);
+  assert.equal(h.window.__atom.state.swarm.minis, 6);
+  assert.equal(h.window.__atom.state.swarm.overflow, 0);
+  assert.equal(h.window.__atom.state.swarm.bucketDisplay, 1, "expected returning bucket to show +1 after leaving 6th mini behind");
+  assert.ok(h.fillCalls.some((c) => c.fillStyle === "#38bdf8"), "expected 1st peeking blue head on returning +1 bucket");
+  assert.ok(!h.fillCalls.some((c) => c.fillStyle === "#7dd3fc"), "expected NO 2nd peeking blue head on returning +1 bucket");
+  assert.equal(bucketCanvas.style.display, "block");
+  const promotedW5 = swarmBox.children[swarmBox.children.length - 1];
+  assert.equal(promotedW5.style.zIndex, "2", "expected unboarding mini to render above bucket rim");
+  const promotedX = parseX(promotedW5.style.transform);
+  assert.ok(Math.abs(promotedX - bucketSlotX) <= 16, `expected 6th mini left behind at slot 5 (${promotedX} vs ${bucketSlotX})`);
+
+  // After bucket rolls back to Big Atom, it hides and all 6 minis stay active
+  await h.advance(1500);
+  assert.equal(bucketCanvas.style.display, "none");
+  assert.equal(h.window.__atom.state.swarm.bucketDisplay, 0);
+  assert.equal(h.window.__atom.state.swarm.minis, 6);
+
+  // 6 -> 7 -> 6 where a visible mini (w1) finishes instead: both w5 & w6 step out, empty bucket fades in place
+  h.window.__atom.setSwarm({ count: 7, workers: mk(["w0", "w1", "w2", "w3", "w4", "w5", "w6"]), messages: [] });
+  await h.advance(1800);
+  assert.equal(h.window.__atom.state.swarm.bucketDisplay, 2);
+  h.window.__atom.setSwarm({ count: 6, workers: mk(["w0", "w2", "w3", "w4", "w5", "w6"]), messages: [] });
+  await h.advance(48);
+  assert.equal(h.window.__atom.state.swarm.bucketDisplay, 0, "expected empty bucket displayCount=0 when all bucket workers step out");
+  await h.advance(500);
+  assert.equal(bucketCanvas.style.display, "none");
 
   h.window.__atom.destroy();
 });

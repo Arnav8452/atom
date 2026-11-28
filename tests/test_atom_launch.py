@@ -2,6 +2,7 @@ import json
 import os
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -216,6 +217,79 @@ class StateReaderTests(unittest.TestCase):
         self.assertEqual(lim2["activeModel"], "gemini-3-flash")
         self.assertFalse(lim2["activeLimited"])
         self.assertEqual(lim2["limitedModels"], ["gemini-3-pro"])
+
+    def test_swarm_info_tracks_active_workers_and_despawns_on_idle(self) -> None:
+        now = time.time()
+        sr = atom_launch.StateReader(self.home)
+        sr.started = now - 100
+
+        (self.home / "convs" / "parent.json").write_text(json.dumps({
+            "state": "delegating", "ts": now - 5, "delegatedTs": now - 5, "firstBusyTs": now - 10,
+        }))
+        (self.home / "convs" / "w2.json").write_text(json.dumps({
+            "state": "exploring", "ts": now - 1, "firstBusyTs": now - 3,
+        }))
+        (self.home / "convs" / "w1.json").write_text(json.dumps({
+            "state": "typing", "ts": now - 2, "firstBusyTs": now - 4,
+        }))
+        # Unrelated later idle conversation shouldn't count
+        (self.home / "convs" / "other-idle.json").write_text(json.dumps({
+            "state": "idle", "ts": now - 1,
+        }))
+
+        sw = sr.swarm_info(force=True)
+        self.assertEqual(sw["count"], 2)
+        self.assertEqual([w["id"] for w in sw["workers"]], ["w1", "w2"])
+        self.assertEqual([w["state"] for w in sw["workers"]], ["typing", "exploring"])
+
+        # Parent stops while workers keep running -> workers remain active
+        (self.home / "convs" / "parent.json").write_text(json.dumps({
+            "state": "idle", "ts": now - 2, "delegatedTs": now - 5,
+        }))
+        self.assertEqual(sr.swarm_info(force=True)["count"], 2)
+
+        # Unrelated chat started well after parent stopped is NOT treated as a worker
+        (self.home / "convs" / "unrelated.json").write_text(json.dumps({
+            "state": "thinking", "ts": now + 20, "firstBusyTs": now + 20,
+        }))
+        self.assertEqual([w["id"] for w in sr.swarm_info(force=True)["workers"]], ["w1", "w2"])
+
+        # exploring/typing workers must NOT expire at TYPING_STALE_SEC (180s) while still running
+        old_sr = atom_launch.StateReader(self.home)
+        old_sr.started = now - 500
+        (self.home / "convs" / "parent.json").write_text(json.dumps({
+            "state": "idle", "ts": now - 200, "delegatedTs": now - 250, "firstBusyTs": now - 260,
+        }))
+        (self.home / "convs" / "w1.json").write_text(json.dumps({
+            "state": "typing", "ts": now - 220, "firstBusyTs": now - 240,
+        }))
+        (self.home / "convs" / "w2.json").write_text(json.dumps({
+            "state": "exploring", "ts": now - 220, "firstBusyTs": now - 230,
+        }))
+        self.assertEqual([w["id"] for w in old_sr.swarm_info(force=True)["workers"]], ["w1", "w2"])
+        old_sr = None
+
+        # Workers send messages (main->w1, w1->w2, w2->main) and resolve outfits/errors
+        (self.home / "convs" / "parent.json").write_text(json.dumps({
+            "state": "idle", "ts": now - 2, "delegatedTs": now - 5, "msgTo": "w1", "msgTs": now - 1.5,
+        }))
+        (self.home / "convs" / "w1.json").write_text(json.dumps({
+            "state": "typing", "ts": now - 1, "firstBusyTs": now - 4, "msgTo": "w2", "msgTs": now - 1.0,
+            "model": "gemini-4-hydrogen-high", "errTs": now - 0.5,
+        }))
+        (self.home / "convs" / "w2.json").write_text(json.dumps({
+            "state": "exploring", "ts": now - 0.5, "firstBusyTs": now - 3, "msgTo": "parent", "msgTs": now - 0.5,
+            "model": "claude-sonnet-4.5",
+        }))
+        sw_info = sr.swarm_info(force=True)
+        self.assertEqual([(m["from"], m["to"]) for m in sw_info["messages"]], [("main", "w1"), ("w1", "w2"), ("w2", "main")])
+        self.assertEqual([w["variant"] for w in sw_info["workers"]], ["hydrogen", "neon"])
+        self.assertEqual([w["err"] for w in sw_info["workers"]], [True, False])
+
+        # Workers finish -> count returns to 0
+        (self.home / "convs" / "w1.json").write_text(json.dumps({"state": "idle", "ts": now}))
+        (self.home / "convs" / "w2.json").write_text(json.dumps({"state": "idle", "ts": now}))
+        self.assertEqual(sr.swarm_info(force=True), {"count": 0, "workers": [], "messages": []})
 
 
 class FakeCdp:
@@ -779,6 +853,239 @@ class PreviewToolsTests(unittest.TestCase):
                 ret = atom_launch.main()
                 self.assertEqual(ret, 0)
                 mock_log.assert_called_with(atom_launch.EARLY_EXIT_MSG, color="33")
+
+    def test_atom_poll_lazily_injects_swarm_and_clears_when_done(self) -> None:
+        now = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "convs").mkdir()
+            sr = atom_launch.StateReader(home)
+            sr.started = now - 50
+            cdp = FakeCdp()
+            atom = atom_launch.Atom(cdp, state=sr)
+            atom.ready_sessions.add("s1")
+            atom.session_skin["s1"] = "atom"
+            atom.loaded_states["s1"] = {"idle", "listening", "delegating", "thinking"}
+
+            (home / "convs" / "p.json").write_text(json.dumps({
+                "state": "delegating", "ts": now, "delegatedTs": now, "firstBusyTs": now,
+            }))
+            (home / "convs" / "w1.json").write_text(json.dumps({
+                "state": "thinking", "ts": now, "firstBusyTs": now, "model": "gemini-4-hydrogen-high",
+            }))
+            atom.poll(force=True)
+
+            exprs = [p["expression"] for m, p, s, _ in cdp.sent if m == "Runtime.evaluate" and s == "s1"]
+            self.assertIn(atom.swarm_script, exprs)
+            self.assertTrue(any("v2-wardrobe@orchestrator" in e for e in exprs))
+            self.assertTrue(any("v2-wardrobe@hydrogen" in e for e in exprs))
+            self.assertTrue(any("setSwarm" in e and '"count": 1' in e for e in exprs))
+
+            # Clear worker -> sends count 0 without re-injecting swarm_script
+            cdp.sent.clear()
+            (home / "convs" / "w1.json").write_text(json.dumps({"state": "idle", "ts": now + 1}))
+            (home / "convs" / "p.json").write_text(json.dumps({"state": "idle", "ts": now + 1}))
+            atom.poll(force=True)
+            exprs2 = [p["expression"] for m, p, s, _ in cdp.sent if m == "Runtime.evaluate" and s == "s1"]
+            self.assertNotIn(atom.swarm_script, exprs2)
+            self.assertTrue(any("setSwarm" in e and '"count": 0' in e for e in exprs2))
+
+    def test_reinjects_bootstrap_if_window_atom_missing_after_startup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "convs").mkdir()
+            sr = atom_launch.StateReader(home)
+            cdp = FakeCdp()
+            atom = atom_launch.Atom(cdp, state=sr)
+            atom.sessions["t1"] = "s1"
+            atom.last_inject["s1"] = time.monotonic() - 2.0
+
+            atom.probe_session("s1")
+            _, _, _, probe_id = cdp.sent[-1]
+            cdp.sent.clear()
+            cdp.pending.pop(probe_id)({"result": {"value": False}})
+
+            methods = [m for m, _, s, _ in cdp.sent if s == "s1"]
+            self.assertEqual(methods, ["Page.addScriptToEvaluateOnNewDocument", "Runtime.evaluate"])
+            self.assertEqual(cdp.sent[1][1]["expression"], atom.script)
+
+    def test_reload_clears_preview_loaded_and_same_page_switch_preserves_swarm(self) -> None:
+        now = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "convs").mkdir()
+            (home / "convs" / "p.json").write_text(json.dumps({
+                "state": "delegating", "ts": now, "delegatedTs": now, "firstBusyTs": now,
+            }))
+            (home / "convs" / "w1.json").write_text(json.dumps({
+                "state": "working", "ts": now, "firstBusyTs": now,
+            }))
+            sr = atom_launch.StateReader(home)
+            sr.started = now - 20
+            cdp = FakeCdp()
+            atom = atom_launch.Atom(cdp, state=sr)
+            atom.sessions["t1"] = "s1"
+            atom.ready_sessions.add("s1")
+            atom.lab_sessions.add("s1")
+            atom.swarm_sessions.add("s1")
+            atom.session_skin["s1"] = "atom"
+            atom.loaded_outfits["s1"] = {("orchestrator", "idle")}
+            atom.preview_loaded["s1"] = {("atom", "idle"), ("chibi", "idle")}
+
+            # Same-page skin switch (f=0) must NOT tear down live swarm or wipe loaded_outfits/lab_sessions
+            atom.probe_session("s1")
+            _, _, _, p1 = cdp.sent[-1]
+            cdp.sent.clear()
+            atom.handle({"id": p1, "result": {"result": {"value": {"n": "chibi", "f": 0}}}})
+            self.assertIn("s1", atom.swarm_sessions)
+            self.assertIn("s1", atom.lab_sessions)
+            self.assertIn(("orchestrator", "idle"), atom.loaded_outfits.get("s1", set()))
+            evals = [p["expression"] for m, p, s, _ in cdp.sent if m == "Runtime.evaluate" and s == "s1"]
+            self.assertNotIn(atom.swarm_script, evals)
+
+            # Page reload (f=1) must clear preview_loaded and re-send idle + re-mount swarm
+            atom.probe_session("s1")
+            _, _, _, p2 = cdp.sent[-1]
+            cdp.sent.clear()
+            atom.handle({"id": p2, "result": {"result": {"value": {"n": "atom", "f": 1}}}})
+            evals2 = [p["expression"] for m, p, s, _ in cdp.sent if m == "Runtime.evaluate" and s == "s1"]
+            self.assertTrue(any('__loadState("atom","idle",' in e for e in evals2))
+            self.assertIn(atom.swarm_script, evals2)
+
+            # Missing window.__atom (value=False) also clears preview_loaded and loaded_outfits
+            atom.preview_loaded["s1"] = {("atom", "idle")}
+            atom.loaded_outfits["s1"] = {("orchestrator", "idle")}
+            atom.last_inject["s1"] = time.monotonic() - 2.0
+            atom.probe_session("s1")
+            _, _, _, p3 = cdp.sent[-1]
+            atom.handle({"id": p3, "result": {"result": {"value": False}}})
+            self.assertNotIn("s1", atom.preview_loaded)
+            self.assertNotIn("s1", atom.loaded_outfits)
+
+    def test_unrelated_parallel_conv_before_delegation_not_worker(self) -> None:
+        now = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            convs = home / "convs"
+            convs.mkdir()
+            sr = atom_launch.StateReader(home)
+            sr.started = now - 100
+            # Parent started turning at now-40, delegated at now-5
+            (convs / "parent.json").write_text(json.dumps({
+                "state": "delegating", "ts": now, "firstBusyTs": now - 40, "delegatedTs": now - 5,
+            }))
+            # Unrelated parallel chat started at now-20 (after firstBusyTs, before delegatedTs)
+            (convs / "unrelated.json").write_text(json.dumps({
+                "state": "typing", "ts": now, "firstBusyTs": now - 20,
+            }))
+            # Real child started at now-4
+            (convs / "worker1.json").write_text(json.dumps({
+                "state": "working", "ts": now, "firstBusyTs": now - 4,
+            }))
+            sw = sr.swarm_info(force=True)
+            self.assertEqual([w["id"] for w in sw["workers"]], ["worker1"])
+
+    def test_long_running_swarm_over_20_min_keeps_workers_and_blocks_unrelated(self) -> None:
+        now = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            convs = home / "convs"
+            convs.mkdir()
+            sr = atom_launch.StateReader(home)
+            sr.started = now - 2000
+            # Parent delegated 25 min ago (> THINKING_STALE_SEC=1200s) and is watching
+            (convs / "parent.json").write_text(json.dumps({
+                "state": "watching", "ts": now - 30, "delegatedTs": now - 1500, "firstBusyTs": now - 1510,
+            }))
+            (convs / "w_long.json").write_text(json.dumps({
+                "state": "running", "ts": now - 5, "firstBusyTs": now - 1495,
+            }))
+            (convs / "w_wave2.json").write_text(json.dumps({
+                "state": "thinking", "ts": now - 2, "firstBusyTs": now - 10,
+            }))
+            self.assertEqual([w["id"] for w in sr.swarm_info(force=True)["workers"]], ["w_long", "w_wave2"])
+
+            # Parent went idle right after delegating 25 min ago: original worker stays active,
+            # while a brand-new unrelated chat does not attach
+            (convs / "parent.json").write_text(json.dumps({
+                "state": "idle", "ts": now - 1498, "delegatedTs": now - 1500, "firstBusyTs": now - 1510,
+            }))
+            (convs / "unrelated_late.json").write_text(json.dumps({
+                "state": "typing", "ts": now - 2, "firstBusyTs": now - 5,
+            }))
+            self.assertEqual([w["id"] for w in sr.swarm_info(force=True)["workers"]], ["w_long"])
+
+    def test_native_swarm_reads_members_board_and_worker_transcript(self) -> None:
+        now = time.time()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            convs = home / "convs"
+            convs.mkdir()
+            brain = home / "brain"
+            coord_id = "coord-1234"
+            swarm_dir = brain / coord_id / ".system_generated" / "swarm"
+            swarm_dir.mkdir(parents=True)
+            (convs / f"{coord_id}.json").write_text(json.dumps({
+                "state": "watching", "ts": now - 1, "model": "gemini-4-neon-high",
+            }))
+
+            # Create worker transcript showing read_file -> exploring
+            w1_logs = brain / "w1-cid" / ".system_generated" / "logs"
+            w1_logs.mkdir(parents=True)
+            (w1_logs / "transcript.jsonl").write_text(
+                json.dumps({"step_index": 2, "type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file"}]}) + "\n"
+            )
+
+            (swarm_dir / "members.json").write_text(json.dumps({
+                "title": "Test Swarm",
+                "members": {
+                    "coordinator": {"conversation_id": coord_id, "role": "coordinator", "phase": "RUNNING", "wake_mode": "working", "killed": False, "model": "gemini-4-neon-high"},
+                    "monitor": {"conversation_id": "mon-cid", "role": "worker", "phase": "RUNNING", "wake_mode": "mentions", "killed": False, "model": "gemini-4-neon-high"},
+                    "reader-1": {"conversation_id": "w1-cid", "role": "worker", "phase": "RUNNING", "wake_mode": "working", "killed": False, "applied_model": "gemini-4-hydrogen-low"},
+                    "reader-2": {"conversation_id": "w2-cid", "role": "worker", "phase": "RUNNING", "wake_mode": "mentions", "killed": False, "applied_model": "gemini-4-hydrogen-low"},
+                    "dead-1": {"conversation_id": "d1-cid", "role": "worker", "phase": "KILLED", "wake_mode": "working", "killed": True, "applied_model": "gemini-4-hydrogen-low"},
+                },
+            }))
+            ts_str = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now - 1))
+            (swarm_dir / "board.jsonl").write_text(
+                json.dumps({"seq": 1, "agent": "coordinator", "time": ts_str, "text": "@reader brief SECRET_BODY"}) + "\n"
+                + json.dumps({"seq": 2, "agent": "reader-1", "time": ts_str, "text": "@reader-2 summary SECRET_BODY"}) + "\n"
+                + json.dumps({"seq": 3, "agent": "reader-2", "time": ts_str, "text": "@coordinator [done] SECRET_BODY"}) + "\n"
+            )
+
+            sr = atom_launch.StateReader(home, brain_dir=brain)
+            sr.started = now - 30
+            sw = sr.swarm_info(force=True)
+            self.assertEqual(sw["count"], 2)
+            self.assertEqual([w["id"] for w in sw["workers"]], ["reader-1", "reader-2"])
+            self.assertEqual([w["state"] for w in sw["workers"]], ["exploring", "watching"])
+            self.assertEqual([w["variant"] for w in sw["workers"]], ["hydrogen", "hydrogen"])
+            self.assertEqual(
+                [(m["from"], m["to"]) for m in sw["messages"]],
+                [("main", "reader-1"), ("reader-1", "reader-2"), ("reader-2", "main")],
+            )
+            self.assertNotIn("SECRET_BODY", json.dumps(sw))
+
+            # Coordinator posts [done] and workers park -> swarm clears to 0
+            (swarm_dir / "members.json").write_text(json.dumps({
+                "title": "Test Swarm",
+                "members": {
+                    "coordinator": {"conversation_id": coord_id, "role": "coordinator", "phase": "RUNNING", "wake_mode": "working", "killed": False},
+                    "reader-1": {"conversation_id": "w1-cid", "role": "worker", "phase": "RUNNING", "wake_mode": "mentions", "killed": False, "applied_model": "gemini-4-hydrogen-low"},
+                    "reader-2": {"conversation_id": "w2-cid", "role": "worker", "phase": "RUNNING", "wake_mode": "mentions", "killed": False, "applied_model": "gemini-4-hydrogen-low"},
+                },
+            }))
+            with open(swarm_dir / "board.jsonl", "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"seq": 4, "agent": "coordinator", "time": ts_str, "text": "[done] all finished"}) + "\n")
+            sw_done = sr.swarm_info(force=True)
+            self.assertEqual(sw_done["count"], 0)
+            self.assertEqual(sw_done["workers"], [])
+
+    def test_compacted_scripts_pass_node_check_and_cap(self) -> None:
+        boot = atom_launch.build_bootstrap_script()
+        self.assertLess(len(boot.encode("utf-8")), 36000)
+        for js in (boot, atom_launch.build_lab_script(), atom_launch.build_swarm_script()):
+            subprocess.run(["node", "--check", "-"], input=js, text=True, encoding="utf-8", check=True)
 
 
 if __name__ == "__main__":

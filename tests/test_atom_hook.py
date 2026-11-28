@@ -469,6 +469,155 @@ class HookLifecycleTests(unittest.TestCase):
         self.assertNotIn("claude-sonnet-4-5", lim["models"])
         self.assertIn("gemini-3-pro", lim["models"])
 
+    def test_delegation_metadata_and_parent_tracking(self) -> None:
+        p_path = Path(self.tmp.name) / "convs" / "parent-1.json"
+        c_path = Path(self.tmp.name) / "convs" / "child-1.json"
+
+        # Read-only swarm queries do not mark delegation
+        self._run_main({
+            "hookEventName": "PreToolUse",
+            "conversationId": "parent-1",
+            "toolCall": {"name": "swarm", "args": {"action": "status"}},
+        })
+        self.assertNotIn("delegatedTs", json.loads(p_path.read_text()))
+
+        # Spawning a subagent or swarm worker sets delegatedTs and firstBusyTs
+        self._run_main({
+            "hookEventName": "PreToolUse",
+            "conversationId": "parent-1",
+            "toolCall": {"name": "swarm", "args": {"action": "add", "n": 2}},
+        })
+        p_data = json.loads(p_path.read_text())
+        self.assertIn("delegatedTs", p_data)
+        self.assertIn("firstBusyTs", p_data)
+
+        # Subsequent spawns in the same turn keep the earliest delegatedTs anchor
+        # so earlier parallel workers don't fall behind a bumped timestamp
+        with mock.patch.object(atom_hook.time, "time", return_value=p_data["delegatedTs"] + 10.0):
+            self._run_main({
+                "hookEventName": "PreToolUse",
+                "conversationId": "parent-1",
+                "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "research"}},
+            })
+        self.assertEqual(json.loads(p_path.read_text()).get("delegatedTs"), p_data["delegatedTs"])
+
+        # Stop preserves delegatedTs so active background workers stay attached
+        self._run_main({
+            "hookEventName": "Stop",
+            "conversationId": "parent-1",
+            "terminationReason": "NO_TOOL_CALL",
+        })
+        p_after_stop = json.loads(p_path.read_text())
+        self.assertEqual(p_after_stop["state"], "idle")
+        self.assertEqual(p_after_stop.get("delegatedTs"), p_data["delegatedTs"])
+
+        # Child records explicit parentConversationId safely and clears firstBusyTs on Stop
+        self._run_main({
+            "hookEventName": "PreInvocation",
+            "conversationId": "child-1",
+            "parentConversationId": "parent-1",
+        })
+        c_data = json.loads(c_path.read_text())
+        self.assertEqual(c_data.get("parent"), "parent-1")
+        self.assertIn("firstBusyTs", c_data)
+
+        self._run_main({
+            "hookEventName": "Stop",
+            "conversationId": "child-1",
+            "terminationReason": "NO_TOOL_CALL",
+        })
+        c_idle = json.loads(c_path.read_text())
+        self.assertEqual(c_idle["state"], "idle")
+        self.assertNotIn("firstBusyTs", c_idle)
+
+        # New user turn on parent clears old delegatedTs
+        self._run_main({
+            "hookEventName": "PreInvocation",
+            "conversationId": "parent-1",
+            "invocationNum": 0,
+            "lastUserInput": "next task",
+        })
+        self.assertNotIn("delegatedTs", json.loads(p_path.read_text()))
+
+        # send_message records sanitized recipient and timestamp without storing Message text
+        self._run_main({
+            "hookEventName": "PreToolUse",
+            "conversationId": "parent-1",
+            "toolCall": {
+                "name": "send_message",
+                "args": {"Recipient": "child-1", "Message": "TOP_SECRET_PROMPT_BODY"},
+            },
+        })
+        raw_text = p_path.read_text()
+        self.assertNotIn("TOP_SECRET_PROMPT_BODY", raw_text)
+        msg_data = json.loads(raw_text)
+        self.assertEqual(msg_data.get("msgTo"), "child-1")
+        self.assertIn("msgTs", msg_data)
+
+        # modelName and PostToolUse error timestamp persist safely for worker outfits/cues
+        self._run_main({
+            "hookEventName": "PreInvocation",
+            "conversationId": "child-1",
+            "modelName": "gemini-4-hydrogen-high",
+        })
+        self._run_main({
+            "hookEventName": "PostToolUse",
+            "conversationId": "child-1",
+            "error": "exit 1",
+        })
+        c_err = json.loads(c_path.read_text())
+        self.assertEqual(c_err.get("model"), "gemini-4-hydrogen-high")
+        self.assertIn("errTs", c_err)
+
+    def test_swarm_wait_watching_and_single_kill_preserves_delegation(self) -> None:
+        p_path = Path(self.tmp.name) / "convs" / "parent-s.json"
+        w_path = Path(self.tmp.name) / "convs" / "worker-s.json"
+
+        self._run_main({
+            "hookEventName": "PreToolUse",
+            "conversationId": "parent-s",
+            "toolCall": {"name": "swarm", "args": {"action": "add", "name": "worker-s"}},
+        })
+        p_spawn = json.loads(p_path.read_text())
+        self.assertEqual(p_spawn["state"], "delegating")
+        self.assertIn("delegatedTs", p_spawn)
+
+        # swarm_wait must classify as non-busy "watching" and never stamp delegatedTs/firstBusyTs
+        self._run_main({
+            "hookEventName": "PreToolUse",
+            "conversationId": "worker-s",
+            "toolCall": {"name": "swarm_wait", "args": {"since": 1}},
+        })
+        w_wait = json.loads(w_path.read_text())
+        self.assertEqual(w_wait["state"], "watching")
+        self.assertNotIn("delegatedTs", w_wait)
+        self.assertNotIn("firstBusyTs", w_wait)
+
+        # Killing one worker via swarm(action="kill") or manage_subagents(Action="kill") preserves delegatedTs
+        self._run_main({
+            "hookEventName": "PreToolUse",
+            "conversationId": "parent-s",
+            "toolCall": {"name": "swarm", "args": {"action": "kill", "name": "worker-s"}},
+        })
+        p_after_swarm_kill = json.loads(p_path.read_text())
+        self.assertEqual(p_after_swarm_kill["state"], "working")
+        self.assertEqual(p_after_swarm_kill.get("delegatedTs"), p_spawn["delegatedTs"])
+
+        self._run_main({
+            "hookEventName": "PreToolUse",
+            "conversationId": "parent-s",
+            "toolCall": {"name": "manage_subagents", "args": {"Action": "kill", "ID": "worker-s"}},
+        })
+        self.assertEqual(json.loads(p_path.read_text()).get("delegatedTs"), p_spawn["delegatedTs"])
+
+        # Only manage_subagents(Action="kill_all") clears delegatedTs
+        self._run_main({
+            "hookEventName": "PreToolUse",
+            "conversationId": "parent-s",
+            "toolCall": {"name": "manage_subagents", "args": {"Action": "kill_all"}},
+        })
+        self.assertNotIn("delegatedTs", json.loads(p_path.read_text()))
+
 
 if __name__ == "__main__":
     unittest.main()
