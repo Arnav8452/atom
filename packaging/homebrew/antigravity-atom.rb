@@ -7,7 +7,7 @@ class AntigravityAtom < Formula
   depends_on "python@3.12"
 
   def install
-    libexec.install "atom_hook.py", "atom_launch.py", "atom_inject.js", "hooks.json", "plugin.json", "install.sh", "assets"
+    libexec.install "atom_hook.py", "atom_launch.py", "atom_inject.js", "atom_lab.js", "atom_swarm.js", "hooks.json", "plugin.json", "install.sh", "assets"
     chmod 0755, libexec/"atom_hook.py", libexec/"atom_launch.py", libexec/"install.sh"
     (bin/"antigravity-atom").write <<~EOS
       #!/usr/bin/env bash

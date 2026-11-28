@@ -76,7 +76,10 @@ EDIT_TOOL_RE = re.compile(
     re.IGNORECASE,
 )
 RUN_TOOL_RE = re.compile(r"run_command|bash|shell|terminal|\bexec\b", re.IGNORECASE)
-DELEGATE_TOOL_RE = re.compile(r"invoke_subagent|swarm|run_workflow", re.IGNORECASE)
+DELEGATE_TOOL_RE = re.compile(r"invoke_subagent|\bswarm\b|run_workflow", re.IGNORECASE)
+MANAGE_SUBAGENTS_RE = re.compile(r"manage_subagents", re.IGNORECASE)
+MESSAGE_TOOL_RE = re.compile(r"send_message", re.IGNORECASE)
+SWARM_INFO_ACTIONS = frozenset({"status", "models", "title", "model"})
 ASK_TOOL_RE = re.compile(r"ask_question", re.IGNORECASE)
 EXPLORE_TOOL_RE = re.compile(r"read_file|view_file|grep|find|list_dir|search_web|browser_", re.IGNORECASE)
 
@@ -290,16 +293,46 @@ def notify_launcher() -> None:
             pass
 
 
+def _tool_action(args: object) -> str:
+    return str(args.get("action") or args.get("Action") or "").lower() if isinstance(args, dict) else ""
+
+
+def _delegation_action(tool_call: dict) -> str | None:
+    tool = str(tool_call.get("name") or "")
+    args = tool_call.get("args")
+    if DELEGATE_TOOL_RE.search(tool):
+        if "swarm" in tool.lower():
+            return "spawn" if _tool_action(args) in ("add", "spawn") else None
+        return "spawn"
+    if MANAGE_SUBAGENTS_RE.search(tool) and _tool_action(args) == "kill_all":
+        return "kill_all"
+    return None
+
+
+def _sanitize_conv_id(value: object) -> str | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    cleaned = re.sub(r"[^A-Za-z0-9_-]", "", raw)[:80]
+    return cleaned or None
+
+
 def classify_tool(tool_call: dict) -> str:
     tool = str(tool_call.get("name") or "")
+    if re.search(r"\bswarm_wait\b", tool, re.IGNORECASE):
+        return "watching"
     if EDIT_TOOL_RE.search(tool):
         return "typing"
     if RUN_TOOL_RE.search(tool):
         return "running"
     if DELEGATE_TOOL_RE.search(tool):
         args = tool_call.get("args") or {}
-        if isinstance(args, dict) and str(args.get("TypeName") or "").lower() in ("browser", "research"):
-            return "exploring"
+        if isinstance(args, dict):
+            action = _tool_action(args)
+            if "swarm" in tool.lower() and (action in SWARM_INFO_ACTIONS or action == "kill"):
+                return "working"
+            if str(args.get("TypeName") or "").lower() in ("browser", "research"):
+                return "exploring"
         return "delegating"
     if ASK_TOOL_RE.search(tool):
         return "asking"
@@ -320,25 +353,48 @@ def handle(payload: dict) -> None:
     conv_path = os.path.join(HOME, "convs", f"{conv}.json")
     emotion_path = os.path.join(HOME, "emotion.json")
 
-    prev_state = None
-    prev_mood = None
+    prev: dict = {}
     if os.path.isfile(conv_path):
         try:
             with open(conv_path, "r", encoding="utf-8") as fh:
-                prev = json.load(fh)
-            if isinstance(prev, dict):
-                prev_state = prev.get("state")
-                if prev.get("mood") in ("angry", "sad"):
-                    prev_mood = prev.get("mood")
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                prev = loaded
         except (OSError, ValueError):
-            prev_state = None
-            prev_mood = None
+            prev = {}
 
+    prev_state = prev.get("state")
+    prev_mood = prev.get("mood") if prev.get("mood") in ("angry", "sad") else None
+    prev_delegated_ts = float(prev["delegatedTs"]) if isinstance(prev.get("delegatedTs"), (int, float)) else None
+    prev_first_busy_ts = float(prev["firstBusyTs"]) if isinstance(prev.get("firstBusyTs"), (int, float)) else None
+    prev_parent = _sanitize_conv_id(prev.get("parent"))
+    prev_msg_to = _sanitize_conv_id(prev.get("msgTo"))
+    prev_msg_ts = float(prev["msgTs"]) if isinstance(prev.get("msgTs"), (int, float)) else None
+    prev_model = prev["model"].strip()[:80] if isinstance(prev.get("model"), str) and prev["model"].strip() else None
+    prev_err_ts = float(prev["errTs"]) if isinstance(prev.get("errTs"), (int, float)) else None
+
+    delegation_action = None
+    msg_to = None
+    msg_ts = None
     if event == "PreToolUse":
         tool_call = payload.get("toolCall")
-        state = classify_tool(tool_call if isinstance(tool_call, dict) else {})
+        tc = tool_call if isinstance(tool_call, dict) else {}
+        state = classify_tool(tc)
+        delegation_action = _delegation_action(tc)
+        if MESSAGE_TOOL_RE.search(str(tc.get("name") or "")):
+            args = tc.get("args")
+            if isinstance(args, dict):
+                rec = _sanitize_conv_id(args.get("Recipient") or args.get("recipient"))
+                if rec and rec != conv:
+                    msg_to = rec
+                    msg_ts = now
     elif event == "Stop":
         state = "watching" if payload.get("fullyIdle") is False else "idle"
+
+    if msg_ts is None and event not in ("SessionStart",) and not (event == "PreInvocation" and payload.get("invocationNum") == 0):
+        if prev_msg_to and prev_msg_ts is not None and now - prev_msg_ts < 6.0:
+            msg_to = prev_msg_to
+            msg_ts = prev_msg_ts
 
     mood = None
     if event == "PreInvocation" and payload.get("invocationNum") == 0:
@@ -352,15 +408,52 @@ def handle(payload: dict) -> None:
     elif event not in ("SessionStart", "Stop"):
         mood = prev_mood
 
-    conv_data: dict[str, object] = {"state": state, "ts": now}
-    if mood:
-        conv_data["mood"] = mood
-    write_json(conv_path, conv_data)
+    if event == "SessionStart":
+        parent_id = None
+    else:
+        incoming_parent = _sanitize_conv_id(
+            payload.get("parentConversationId") or payload.get("parent_conversation_id")
+        )
+        parent_id = (incoming_parent if incoming_parent != conv else None) or prev_parent
 
-    model = str(payload.get("modelName") or "").strip()
+    delegated_ts = None
+    if delegation_action == "spawn":
+        delegated_ts = prev_delegated_ts if prev_delegated_ts is not None else now
+    elif delegation_action == "kill_all" or (event == "PreInvocation" and payload.get("invocationNum") == 0) or event == "SessionStart":
+        delegated_ts = None
+    else:
+        delegated_ts = prev_delegated_ts
+
+    model = str(payload.get("modelName") or "").strip()[:80]
     term = str(payload.get("terminationReason") or "")
     err = payload.get("error")
     err_text = str(err or "")
+
+    conv_model = None if event == "SessionStart" else (model or prev_model)
+    err_ts = None
+    if event == "PostToolUse" and err:
+        err_ts = now
+    elif event not in ("SessionStart", "PreToolUse", "Stop") and not (event == "PreInvocation" and payload.get("invocationNum") == 0):
+        if prev_err_ts is not None and now - prev_err_ts < 4.0:
+            err_ts = prev_err_ts
+
+    conv_data: dict[str, object] = {"state": state, "ts": now}
+    if mood:
+        conv_data["mood"] = mood
+    if state in BUSY_STATES:
+        conv_data["firstBusyTs"] = prev_first_busy_ts if (prev_state in BUSY_STATES and prev_first_busy_ts) else now
+    if delegated_ts is not None:
+        conv_data["delegatedTs"] = delegated_ts
+    if parent_id:
+        conv_data["parent"] = parent_id
+    if msg_to and msg_ts is not None:
+        conv_data["msgTo"] = msg_to
+        conv_data["msgTs"] = msg_ts
+    if conv_model:
+        conv_data["model"] = conv_model
+    if err_ts is not None:
+        conv_data["errTs"] = err_ts
+    write_json(conv_path, conv_data)
 
     if event == "Stop":
         if is_quota_error(term, err):
@@ -420,7 +513,7 @@ def main() -> None:
     # as a decision, and "{}" means DENY: every tool call would be blocked.
     # Every other event takes an empty JSON object as "no changes". If the
     # event is unknown, print nothing: empty stdout is safe for every event.
-    if event in EVENT_STATE and event != "PreToolUse":
+    if isinstance(event, str) and event in EVENT_STATE and event != "PreToolUse":
         sys.stdout.write("{}")
         sys.stdout.flush()
 

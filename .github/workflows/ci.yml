@@ -32,7 +32,7 @@ jobs:
         run: >-
           python -m py_compile atom_hook.py atom_launch.py atom_status.py atom_cli_setup.py
           tools/render_all.py tools/render_gemini_typing.py tools/render_idle.py
-          tools/render_moodboard.py tools/make_sprite.py tools/trigger_state.py
+          tools/render_moodboard.py tools/make_sprite.py tools/trigger_state.py tools/render_gallery.py
       - name: Validate shell scripts
         if: runner.os != 'Windows'
         run: >-
@@ -46,7 +46,8 @@ jobs:
           import atom_launch
           s = atom_launch.build_bootstrap_script()
           assert len(s) < 36000
-          subprocess.run(["node", "--check", "-"], input=s, text=True, encoding="utf-8", check=True)
+          for js in (s, atom_launch.build_lab_script(), atom_launch.build_swarm_script()):
+            subprocess.run(["node", "--check", "-"], input=js, text=True, encoding="utf-8", check=True)
       - name: Run Python unit tests
         run: python -m unittest discover -s tests -v
       - name: Run Node.js unit tests

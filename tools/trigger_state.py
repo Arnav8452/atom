@@ -104,6 +104,63 @@ def serve_gallery(port: int = 0, open_browser: bool = True) -> None:
         srv.server_close()
 
 
+def set_swarm(count: int, conv_id: str = "preview", models: list[str] | None = None) -> None:
+    now = time.time()
+    home = Path(atom_hook.HOME)
+    convs = home / "convs"
+    for old in convs.glob("swarm-worker-*.json"):
+        old.unlink(missing_ok=True)
+    if count <= 0:
+        atom_hook.write_json(str(convs / f"{conv_id}.json"), {"state": "idle", "ts": now})
+        atom_hook.notify_launcher()
+        print("[atom] swarm cleared")
+        return
+    atom_hook.write_json(
+        str(convs / f"{conv_id}.json"),
+        {"state": "delegating", "ts": now, "delegatedTs": now, "firstBusyTs": now},
+    )
+    states = ("thinking", "exploring", "typing", "running", "working")
+    default_models = ("gemini-4-hydrogen-high", "claude-sonnet-4.5", "gemini-3-pro", "orchestrator")
+    use_models = models if models else list(default_models)
+    for idx in range(1, count + 1):
+        atom_hook.write_json(
+            str(convs / f"swarm-worker-{idx}.json"),
+            {
+                "state": states[(idx - 1) % len(states)],
+                "ts": now,
+                "firstBusyTs": now + idx * 0.01,
+                "parent": conv_id,
+                "model": use_models[(idx - 1) % len(use_models)],
+            },
+        )
+    atom_hook.notify_launcher()
+    print(f"[atom] swarm triggered: {count} worker(s)")
+
+
+def send_swarm_msg(sender: str, recipient: str, conv_id: str = "preview") -> None:
+    now = time.time()
+    home = Path(atom_hook.HOME)
+    convs = home / "convs"
+    safe_conv = atom_hook._sanitize_conv_id(conv_id) or "preview"
+    src_file = safe_conv if sender == "main" else atom_hook._sanitize_conv_id(sender)
+    dst_id = safe_conv if recipient == "main" else atom_hook._sanitize_conv_id(recipient)
+    if not src_file or not dst_id:
+        raise SystemExit("[atom] invalid sender/recipient id")
+    p = convs / f"{src_file}.json"
+    data = atom_launch.read_json(p) if p.is_file() else {}
+    if not isinstance(data, dict):
+        data = {}
+    data["state"] = data.get("state") or ("delegating" if sender == "main" else "working")
+    data["ts"] = now
+    if sender == "main" and "delegatedTs" not in data:
+        data["delegatedTs"] = now
+    data["msgTo"] = dst_id
+    data["msgTs"] = now
+    atom_hook.write_json(str(p), data)
+    atom_hook.notify_launcher()
+    print(f"[atom] swarm msg: {sender} -> {recipient}")
+
+
 def _run_steps(steps: list[tuple[str, str | None]], conv_id: str, delay: float) -> None:
     for st, md in steps:
         trigger(st, conv_id, mood=md)
@@ -130,6 +187,9 @@ def main() -> None:
     ap.add_argument("--limit", help="Simulate 5h/weekly quota limit reached on MODEL (puts Atom to sleep)")
     ap.add_argument("--clear-limit", help="Clear simulated quota limit for MODEL")
     ap.add_argument("--model", help="Set active Antigravity model name (updates live wardrobe outfit)")
+    ap.add_argument("--swarm", type=int, help="Simulate N active swarm/subagent workers (0 clears)")
+    ap.add_argument("--models", help="Comma-separated model names for --swarm workers")
+    ap.add_argument("--msg", nargs=2, metavar=("FROM", "TO"), help="Simulate a message between 'main' and/or 'swarm-worker-N'")
     ap.add_argument("--delay", type=float, default=2.5, help="Seconds per state during --tour/--tour-all")
     args = ap.parse_args()
 
@@ -140,7 +200,7 @@ def main() -> None:
 
     if args.model:
         set_model(args.model)
-        if not args.state and not args.tour and not args.tour_all:
+        if not (args.state or args.tour or args.tour_all or args.limit or args.clear_limit or args.swarm is not None or args.msg or args.gallery):
             return
 
     if args.limit:
@@ -149,6 +209,15 @@ def main() -> None:
 
     if args.clear_limit:
         set_limit(args.clear_limit, False)
+        return
+
+    if args.swarm is not None:
+        models = [m.strip() for m in args.models.split(",") if m.strip()] if args.models else None
+        set_swarm(args.swarm, args.conv, models=models)
+        return
+
+    if args.msg:
+        send_swarm_msg(args.msg[0], args.msg[1], args.conv)
         return
 
     if args.gallery:

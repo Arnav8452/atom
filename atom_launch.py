@@ -36,6 +36,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -97,6 +98,12 @@ PRUNE_AFTER_SEC = 24 * 3600
 MTIME_GUARD_SEC = 0.05
 FIRST_RUN_SKIN = "v2"  # skin shown until the user picks one (must match FIRST_SKIN in atom_inject.js)
 HUB_URL = re.compile(r"^https?://(127\.0\.0\.1|localhost):\d+/")
+SWARM_DAEMON_RE = re.compile(r"^(?:monitor|narrator)(?:-\d+)?$", re.IGNORECASE)
+MENTION_RE = re.compile(r"@([a-z0-9][a-z0-9_-]{0,23})")
+_EDIT_TOOL_RE = re.compile(r"write_file|edit_file|replace_file_content|multi_replace|patch|delete", re.IGNORECASE)
+_RUN_TOOL_RE = re.compile(r"run_command|bash|shell|terminal|\bexec\b", re.IGNORECASE)
+_EXPLORE_TOOL_RE = re.compile(r"read_file|view_file|grep|find|list_dir|search_web|browser_|read_board", re.IGNORECASE)
+_ASK_TOOL_RE = re.compile(r"ask_question", re.IGNORECASE)
 
 
 def app_binary() -> str:
@@ -251,15 +258,34 @@ def read_json(path: Path) -> dict:
 
 
 class StateReader:
-    def __init__(self, home: Path | None = None) -> None:
+    def __init__(
+        self, home: Path | None = None, assets_dir: Path | None = None, brain_dir: Path | None = None
+    ) -> None:
         self.home = home or HOME
+        if brain_dir is not None:
+            self.brain_dir = brain_dir
+        elif home is not None:
+            self.brain_dir = home / "brain"
+        else:
+            env_brain = os.environ.get("ATOM_BRAIN_DIR")
+            self.brain_dir = Path(env_brain) if env_brain else (Path.home() / ".gemini" / "antigravity" / "brain")
         self.started = time.time()
+        self._wardrobe_variants, self._wardrobe_default = load_skin_variants("v2-wardrobe", assets_dir)
         self._convs_sig: tuple[int, int] | None = None
-        self._convs_cache: dict[Path, tuple[tuple[int, int], float, str, str | None]] = {}
+        self._convs_cache: dict[
+            Path,
+            tuple[
+                tuple[int, int], float, str, str | None, float | None, float | None,
+                str | None, str | None, float | None, str | None, float | None,
+            ],
+        ] = {}
         self._emotion_sig: tuple[int, int] | None = None
         self._emotion_data: dict = {}
         self._limits_sig: tuple[int, int] | None = None
         self._limits_data: dict = {}
+        self._swarm_members_cache: dict[Path, tuple[tuple[int, int], dict]] = {}
+        self._swarm_board_cache: dict[Path, tuple[tuple[int, int], list[tuple[int, str, list[str], float, bool]]]] = {}
+        self._worker_state_cache: dict[Path, tuple[tuple[int, int], str]] = {}
 
     def _read_cached_json(
         self, path: Path, sig_attr: str, data_attr: str, now: float, force: bool = False
@@ -282,9 +308,14 @@ class StateReader:
     def _read_limits(self, now: float, force: bool = False) -> dict:
         return self._read_cached_json(self.home / "limits.json", "_limits_sig", "_limits_data", now, force=force)
 
-    def _scan_convs(
+    def _scan_conv_records(
         self, now: float, force: bool = False
-    ) -> list[tuple[Path, float, str, str | None]]:
+    ) -> list[
+        tuple[
+            Path, float, str, str | None, float | None, float | None,
+            str | None, str | None, float | None, str | None, float | None,
+        ]
+    ]:
         convs_dir = self.home / "convs"
         try:
             st = convs_dir.stat()
@@ -308,7 +339,12 @@ class StateReader:
         else:
             paths = list(self._convs_cache)
 
-        entries: list[tuple[Path, float, str, str | None]] = []
+        entries: list[
+            tuple[
+                Path, float, str, str | None, float | None, float | None,
+                str | None, str | None, float | None, str | None, float | None,
+            ]
+        ] = []
         for f in paths:
             try:
                 fst = f.stat()
@@ -331,11 +367,315 @@ class StateReader:
                 state = str(data.get("state") or "")
                 raw_mood = data.get("mood")
                 mood = raw_mood if raw_mood in SUSTAINED_MOODS else None
-                self._convs_cache[f] = (fsig, ts, state, mood)
+                try:
+                    delegated_ts = float(data["delegatedTs"]) if data.get("delegatedTs") is not None else None
+                except (TypeError, ValueError):
+                    delegated_ts = None
+                try:
+                    first_busy_ts = float(data["firstBusyTs"]) if data.get("firstBusyTs") is not None else None
+                except (TypeError, ValueError):
+                    first_busy_ts = None
+                raw_parent = data.get("parent")
+                parent = str(raw_parent).strip() if isinstance(raw_parent, str) and raw_parent.strip() else None
+                raw_msg_to = data.get("msgTo")
+                msg_to = str(raw_msg_to).strip() if isinstance(raw_msg_to, str) and raw_msg_to.strip() else None
+                try:
+                    msg_ts = float(data["msgTs"]) if data.get("msgTs") is not None else None
+                except (TypeError, ValueError):
+                    msg_ts = None
+                raw_model = data.get("model")
+                model = str(raw_model).strip() if isinstance(raw_model, str) and raw_model.strip() else None
+                try:
+                    err_ts = float(data["errTs"]) if data.get("errTs") is not None else None
+                except (TypeError, ValueError):
+                    err_ts = None
+                self._convs_cache[f] = (
+                    fsig, ts, state, mood, delegated_ts, first_busy_ts, parent, msg_to, msg_ts, model, err_ts
+                )
             else:
-                _, ts, state, mood = cached
-            entries.append((f, ts, state, mood))
+                _, ts, state, mood, delegated_ts, first_busy_ts, parent, msg_to, msg_ts, model, err_ts = cached
+            entries.append((f, ts, state, mood, delegated_ts, first_busy_ts, parent, msg_to, msg_ts, model, err_ts))
         return entries
+
+    def _scan_convs(
+        self, now: float, force: bool = False
+    ) -> list[tuple[Path, float, str, str | None]]:
+        return [(f, ts, st, md) for f, ts, st, md, _, _, _, _, _, _, _ in self._scan_conv_records(now, force=force)]
+
+    def _read_board_tail(
+        self, path: Path, now: float, force: bool = False
+    ) -> list[tuple[int, str, list[str], float, bool]]:
+        try:
+            st = path.stat()
+        except OSError:
+            self._swarm_board_cache.pop(path, None)
+            return []
+        sig = (st.st_mtime_ns, st.st_size)
+        cached = self._swarm_board_cache.get(path)
+        if cached is not None and not force and cached[0] == sig and abs(now - st.st_mtime_ns / 1e9) >= MTIME_GUARD_SEC:
+            return cached[1]
+        entries: list[tuple[int, str, list[str], float, bool]] = []
+        try:
+            with open(path, "rb") as fh:
+                if st.st_size > 16384:
+                    fh.seek(st.st_size - 16384)
+                    fh.readline()
+                raw = fh.read().decode("utf-8", errors="replace")
+            for line in raw.splitlines()[-40:]:
+                if not line.strip():
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict):
+                    continue
+                seq = int(d.get("seq") or 0)
+                agent = str(d.get("agent") or "").strip()
+                text = str(d.get("text") or "")
+                t_str = str(d.get("time") or "").strip()
+                try:
+                    mts = datetime.strptime(t_str, "%Y-%m-%d %H:%M:%S").timestamp()
+                except ValueError:
+                    mts = st.st_mtime
+                mentions: list[str] = []
+                for m in MENTION_RE.findall(text):
+                    if m not in mentions:
+                        mentions.append(m)
+                is_done = agent == "coordinator" and text.lstrip().startswith("[done]")
+                entries.append((seq, agent, mentions, mts, is_done))
+        except OSError:
+            entries = []
+        self._swarm_board_cache[path] = (sig, entries)
+        return entries
+
+    def _read_worker_transcript_state(self, worker_cid: str, now: float, force: bool = False) -> str:
+        if not worker_cid:
+            return "working"
+        tpath = self.brain_dir / worker_cid / ".system_generated" / "logs" / "transcript.jsonl"
+        try:
+            st = tpath.stat()
+        except OSError:
+            self._worker_state_cache.pop(tpath, None)
+            return "working"
+        sig = (st.st_mtime_ns, st.st_size)
+        cached = self._worker_state_cache.get(tpath)
+        if cached is not None and not force and cached[0] == sig and abs(now - st.st_mtime_ns / 1e9) >= MTIME_GUARD_SEC:
+            return cached[1]
+        state = "working"
+        try:
+            with open(tpath, "rb") as fh:
+                if st.st_size > 4096:
+                    fh.seek(st.st_size - 4096)
+                    fh.readline()
+                raw = fh.read().decode("utf-8", errors="replace")
+            for line in reversed(raw.splitlines()):
+                if not line.strip():
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(d, dict) or d.get("type") != "PLANNER_RESPONSE":
+                    continue
+                tcs = d.get("tool_calls")
+                if isinstance(tcs, list) and tcs:
+                    tname = str((tcs[-1] or {}).get("name") or "")
+                    if _EDIT_TOOL_RE.search(tname):
+                        state = "typing"
+                    elif _RUN_TOOL_RE.search(tname):
+                        state = "running"
+                    elif _EXPLORE_TOOL_RE.search(tname):
+                        state = "exploring"
+                    elif _ASK_TOOL_RE.search(tname):
+                        state = "asking"
+                    else:
+                        state = "working"
+                else:
+                    state = "thinking"
+                break
+        except OSError:
+            state = "working"
+        self._worker_state_cache[tpath] = (sig, state)
+        return state
+
+    def _scan_native_swarms(
+        self,
+        now: float,
+        records: list[
+            tuple[
+                Path, float, str, str | None, float | None, float | None,
+                str | None, str | None, float | None, str | None, float | None,
+            ]
+        ],
+        force: bool = False,
+    ) -> tuple[
+        list[tuple[float, str, str, str | None, str | None, bool]],
+        list[tuple[float, str, str, str]],
+        set[str],
+    ]:
+        if not self.brain_dir.is_dir():
+            return [], [], set()
+        native_workers: list[tuple[float, str, str, str | None, str | None, bool]] = []
+        native_msgs: list[tuple[float, str, str, str]] = []
+        native_cids: set[str] = set()
+        for f, ts, _st, _md, _del, _fb, _p, _mt, _mts, _mdl, _ets in records:
+            if ts < self.started or now - ts >= THINKING_STALE_SEC:
+                continue
+            cid = f.stem
+            swarm_dir = self.brain_dir / cid / ".system_generated" / "swarm"
+            mpath = swarm_dir / "members.json"
+            try:
+                mst = mpath.stat()
+            except OSError:
+                self._swarm_members_cache.pop(mpath, None)
+                continue
+            if mst.st_mtime < self.started - 5.0 or now - mst.st_mtime >= THINKING_STALE_SEC:
+                continue
+            msig = (mst.st_mtime_ns, mst.st_size)
+            mcached = self._swarm_members_cache.get(mpath)
+            if mcached is None or force or mcached[0] != msig or abs(now - mst.st_mtime_ns / 1e9) < MTIME_GUARD_SEC:
+                mdata = read_json(mpath)
+                self._swarm_members_cache[mpath] = (msig, mdata)
+            else:
+                mdata = mcached[1]
+            members = mdata.get("members") if isinstance(mdata, dict) else None
+            if not isinstance(members, dict):
+                continue
+
+            board_entries = self._read_board_tail(swarm_dir / "board.jsonl", now, force=force)
+            done_seq = max((seq for seq, _ag, ments, _mts, is_done in board_entries if is_done and not ments), default=0)
+            active_seq = max(
+                (
+                    seq for seq, ag, ments, _mts, _is_done in board_entries
+                    if (ag != "coordinator" and not SWARM_DAEMON_RE.match(ag)) or (ag == "coordinator" and ments)
+                ),
+                default=0,
+            )
+            swarm_done = done_seq > active_seq
+
+            local_workers: list[str] = []
+            for idx, (name, info) in enumerate(members.items()):
+                if not isinstance(info, dict):
+                    continue
+                if info.get("role") == "coordinator" or info.get("killed"):
+                    continue
+                phase = str(info.get("phase") or info.get("desired_state") or "").upper()
+                if phase in ("KILLED", "STOPPED"):
+                    continue
+                if SWARM_DAEMON_RE.match(str(name)):
+                    continue
+                wake_mode = str(info.get("wake_mode") or "").lower()
+                is_working = wake_mode == "working"
+                if swarm_done and not is_working:
+                    continue
+                w_cid = str(info.get("conversation_id") or "").strip()
+                if w_cid:
+                    native_cids.add(w_cid)
+                w_state = self._read_worker_transcript_state(w_cid, now, force=force) if is_working else "watching"
+                model = str(info.get("applied_model") or info.get("model") or info.get("desired_model") or "").strip()
+                variant = (
+                    resolve_model_variant(model, self._wardrobe_variants, self._wardrobe_default)
+                    if (model and self._wardrobe_variants)
+                    else None
+                )
+                w_name = str(name)
+                local_workers.append(w_name)
+                native_workers.append((float(idx), w_name, w_state, None, variant, False))
+
+            if not local_workers:
+                continue
+            local_set = set(local_workers)
+            for seq, ag, ments, mts, _is_done in board_entries:
+                if mts < self.started - 1.0 or now - mts >= 6.0 or not ments:
+                    continue
+                src = "main" if ag == "coordinator" else (ag if ag in local_set else None)
+                if not src:
+                    continue
+                seen_dsts: set[str] = set()
+                for rec in ments:
+                    if rec == "coordinator":
+                        dst = "main"
+                    elif rec in local_set:
+                        dst = rec
+                    else:
+                        dst = next((w for w in local_workers if w.startswith(f"{rec}-")), None)
+                    if dst and dst != src and dst not in seen_dsts and (src in local_set or dst in local_set):
+                        seen_dsts.add(dst)
+                        native_msgs.append((mts, f"board:{cid}:{seq}:{src}>{dst}", src, dst))
+        return native_workers, native_msgs, native_cids
+
+    def _compute_swarm(
+        self,
+        now: float,
+        records: list[
+            tuple[
+                Path, float, str, str | None, float | None, float | None,
+                str | None, str | None, float | None, str | None, float | None,
+            ]
+        ],
+        force: bool = False,
+    ) -> dict:
+        native_workers, native_msgs, native_cids = self._scan_native_swarms(now, records, force=force)
+        delegators: dict[str, tuple[float, str, float]] = {}
+        for f, ts, state, _mood, delegated_ts, _fb, _p, _mt, _mts, _mdl, _ets in records:
+            if delegated_ts is not None and delegated_ts >= self.started and now - max(ts, delegated_ts) < PRUNE_AFTER_SEC:
+                delegators[f.stem] = (ts, state, max(self.started, delegated_ts))
+
+        workers: list[tuple[float, str, str, str | None, str | None, bool]] = list(native_workers)
+        for f, ts, state, mood, _del, first_busy_ts, parent, _mt, _mts, model, err_ts in records:
+            if state not in BUSY_STATES or ts < self.started:
+                continue
+            if now - ts >= THINKING_STALE_SEC:
+                continue
+            cid = f.stem
+            if cid in native_cids:
+                continue
+            c_first = first_busy_ts if first_busy_ts is not None else ts
+            is_worker = bool(parent and parent != cid)
+            if not is_worker and delegators:
+                for p_id, (p_ts, p_state, p_del) in delegators.items():
+                    if p_id == cid:
+                        continue
+                    parent_live = now - p_ts < THINKING_STALE_SEC and (p_state in BUSY_STATES or p_state == "watching")
+                    if c_first >= p_del - 2.0 and (parent_live or c_first <= p_ts + 5.0):
+                        is_worker = True
+                        break
+            if is_worker:
+                variant = (
+                    resolve_model_variant(model, self._wardrobe_variants, self._wardrobe_default)
+                    if (model and self._wardrobe_variants)
+                    else None
+                )
+                has_err = bool(err_ts is not None and err_ts >= self.started and now - err_ts < 4.0)
+                workers.append((c_first, cid, state, mood, variant, has_err))
+
+        workers.sort(key=lambda w: (w[0], w[1]))
+        worker_ids = {cid for _, cid, _, _, _, _ in workers}
+        messages: list[tuple[float, str, str, str]] = list(native_msgs)
+        for f, _ts, _st, _md, _del, _fb, _p, msg_to, msg_ts, _mdl, _ets in records:
+            if msg_ts is None or msg_ts < self.started or now - msg_ts >= 6.0 or not msg_to:
+                continue
+            cid = f.stem
+            src = cid if cid in worker_ids else "main"
+            dst = msg_to if msg_to in worker_ids else "main"
+            if src != dst and (src in worker_ids or dst in worker_ids):
+                messages.append((msg_ts, f"{cid}>{msg_to}@{msg_ts:.3f}", src, dst))
+        messages.sort(key=lambda m: (m[0], m[1]))
+        return {
+            "count": len(workers),
+            "workers": [
+                {"id": cid, "state": st, "mood": md, "variant": var, "err": err}
+                for _, cid, st, md, var, err in workers
+            ],
+            "messages": [{"id": mid, "from": src, "to": dst, "ts": mts} for mts, mid, src, dst in messages],
+        }
+
+    def swarm_info(self, force: bool = False) -> dict:
+        """Active spawned subagent/swarm workers for scaling Atom and spawning mini-Atoms."""
+        now = time.time()
+        records = self._scan_conv_records(now, force=force)
+        return self._compute_swarm(now, records, force=force)
 
     def _compute_state(
         self, now: float, emotion_data: dict, force: bool = False
@@ -649,6 +989,7 @@ def _compact_js(path: Path) -> str:
 
     out: list[str] = []
     tlen = len(tokens)
+    prev_tok: tuple[str, str] | None = None
     for idx, (kind, val) in enumerate(tokens):
         if kind == "WS":
             p = tokens[idx - 1] if idx > 0 else None
@@ -658,10 +999,15 @@ def _compact_js(path: Path) -> str:
             elif p and nx and p[0] == "OP" and nx[0] == "OP" and p[1][-1] == nx[1][0] and p[1][-1] in "+-":
                 out.append(" ")
         elif kind == "NL":
-            if out and out[-1] != "\n":
+            if (
+                out
+                and out[-1] != "\n"
+                and not (prev_tok and prev_tok[0] == "OP" and prev_tok[1] in (";", "{", ","))
+            ):
                 out.append("\n")
         else:
             out.append(val)
+            prev_tok = (kind, val)
     return "".join(out).strip()
 
 
@@ -741,6 +1087,11 @@ def build_lab_script(assets_dir: Path | None = None) -> str:
     return _compact_js(ROOT / "atom_lab.js").replace(
         "__ATOM_SKIN_CATALOG__", json.dumps(catalog), 1
     )
+
+
+def build_swarm_script() -> str:
+    """atom_swarm.js compacted for lazy CDP injection when subagents/swarms spawn."""
+    return _compact_js(ROOT / "atom_swarm.js")
 
 
 # --- DevTools transports (pipe on POSIX, WebSocket on Windows) ---------------
@@ -1039,22 +1390,29 @@ class Atom:
         self.first_skin = FIRST_RUN_SKIN if FIRST_RUN_SKIN in self.skin_names else (self.skin_names[0] if self.skin_names else "atom")
         self.script = build_bootstrap_script(self.skin_names, default_skin=self.saved_skin)
         self.lab_script = build_lab_script(assets_dir)
+        self.swarm_script = build_swarm_script()
         self.sessions: dict[str, str] = {}   # targetId -> sessionId
         self.session_skin: dict[str, str] = {}
         self.session_variant: dict[str, str | None] = {}
         self.session_ui_model: dict[str, str] = {}
         self.loaded_states: dict[str, set[str]] = {}
+        self.loaded_outfits: dict[str, set[tuple[str, str]]] = {}
         self.preview_loaded: dict[str, set[tuple[str, str]]] = {}
         self.ready_sessions: set[str] = set()
         self.lab_sessions: set[str] = set()
+        self.swarm_sessions: set[str] = set()
         self.probing_sessions: set[str] = set()
         self.loading_sessions: dict[str, str] = {}
         self.last_resync: dict[str, float] = {}
+        self.last_inject: dict[str, float] = {}
         self.attaching: set[str] = set()
         self.sent_base: str | None = None
         self.sent_mood: str | None = None
         self.sent_reaction: float | None = None
         self.sent_limit: tuple[bool, str, tuple[str, ...]] = (False, "", ())
+        self.sent_swarm: tuple[
+            int, tuple[tuple[str, str, str | None, str | None, bool], ...], tuple[str, ...]
+        ] = (0, (), ())
         self.last_hook_model: str = ""
         self.last_preload = 0.0
 
@@ -1080,17 +1438,32 @@ class Atom:
     def start(self) -> None:
         self.cdp.send("Target.setDiscoverTargets", {"discover": True})
 
-    def _drop_session(self, sid: str) -> None:
+    @staticmethod
+    def _swarm_key(swarm: dict) -> tuple[int, tuple[tuple[str, str, str | None, str | None, bool], ...], tuple[str, ...]]:
+        return (
+            swarm["count"],
+            tuple((w["id"], w["state"], w["mood"], w.get("variant"), bool(w.get("err"))) for w in swarm["workers"]),
+            tuple(m["id"] for m in swarm.get("messages", ())),
+        )
+
+    def _reset_session_view(self, sid: str, full: bool = False) -> None:
         self.ready_sessions.discard(sid)
         self.lab_sessions.discard(sid)
-        self.probing_sessions.discard(sid)
-        self.loading_sessions.pop(sid, None)
-        self.last_resync.pop(sid, None)
-        self.session_skin.pop(sid, None)
-        self.session_variant.pop(sid, None)
-        self.session_ui_model.pop(sid, None)
+        self.swarm_sessions.discard(sid)
         self.loaded_states.pop(sid, None)
+        self.loaded_outfits.pop(sid, None)
         self.preview_loaded.pop(sid, None)
+        self.session_ui_model.pop(sid, None)
+        self.session_variant.pop(sid, None)
+        if full:
+            self.loading_sessions.pop(sid, None)
+            self.session_skin.pop(sid, None)
+            self.last_resync.pop(sid, None)
+
+    def _drop_session(self, sid: str) -> None:
+        self._reset_session_view(sid, full=True)
+        self.probing_sessions.discard(sid)
+        self.last_inject.pop(sid, None)
 
     def ensure_preview_state(self, session: str, skin: str, state: str = "idle") -> bool:
         loaded = self.preview_loaded.setdefault(session, set())
@@ -1138,11 +1511,12 @@ class Atom:
         pre = self.preview_loaded.get(session)
         if pre:
             pre.difference_update({(s, st) for (s, st) in pre if s == skin})
-        self.cdp.send(
-            "Runtime.evaluate",
-            {"expression": f"window.__atom&&__atom.__resetSkin({json.dumps(skin)})"},
-            session,
-        )
+        if self.sent_swarm[0] == 0:
+            self.cdp.send(
+                "Runtime.evaluate",
+                {"expression": f"window.__atom&&__atom.__resetSkin({json.dumps(skin)})"},
+                session,
+            )
         base, _, _ = self.state.snapshot()
         lim = self.state.limit_info()
         initial: list[str] = []
@@ -1153,6 +1527,9 @@ class Atom:
             initial.append("closed")
         for st in initial:
             self.ensure_state(session, skin, st, variant=new_variant)
+        swarm = self.state.swarm_info()
+        if swarm["count"] > 0:
+            self._sync_swarm(swarm, sessions=[session])
 
     def handle(self, msg: dict) -> None:
         if "id" in msg:
@@ -1189,12 +1566,24 @@ class Atom:
                 return
             raw_val = ((result or {}).get("result") or {}).get("value")
             ui_model = ""
+            fresh = False
             if isinstance(raw_val, dict) and "n" in raw_val:
                 val = raw_val.get("n")
                 ui_model = str(raw_val.get("m") or "").strip()
+                fresh = bool(raw_val.get("f"))
             else:
                 val = raw_val
             now_mono = time.monotonic()
+            if raw_val is False:
+                self._reset_session_view(session, full=True)
+                if now_mono - self.last_inject.get(session, 0.0) >= 1.5:
+                    self.last_inject[session] = now_mono
+                    self.cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": self.script}, session)
+                    self.cdp.send("Runtime.evaluate", {"expression": self.script}, session)
+                return
+
+            if fresh:
+                self._reset_session_view(session)
 
             ui_changed = False
             if watch_model and ui_model != self.session_ui_model.get(session, ""):
@@ -1253,6 +1642,11 @@ class Atom:
                     self.last_hook_model = str(lim["activeModel"]).strip()
                 self.ready_sessions.add(session)
                 self.last_resync[session] = 0.0 if (self.has_variants(val) and session not in self.session_ui_model) else now_mono
+                swarm = self.state.swarm_info()
+                if swarm["count"] > 0:
+                    self._sync_swarm(swarm, sessions=[session])
+                    if len(self.ready_sessions) == 1:
+                        self.sent_swarm = self._swarm_key(swarm)
                 return
 
             if ui_changed:
@@ -1277,9 +1671,9 @@ class Atom:
                 self.last_resync[session] = now_mono
 
         expr = (
-            "window.__atom?{n:__atom.needSkin(),m:__atom.state.uiModel||''}:null"
+            "window.__atom?{n:__atom.needSkin(),m:__atom.state.uiModel||'',f:!__atom.__p&&(__atom.__p=1)}:false"
             if watch_model
-            else "window.__atom?__atom.needSkin():null"
+            else "window.__atom?{n:__atom.needSkin(),f:!__atom.__p&&(__atom.__p=1)}:false"
         )
         self.cdp.send(
             "Runtime.evaluate",
@@ -1313,6 +1707,7 @@ class Atom:
             if not session:
                 return
             self.sessions[tid] = session
+            self.last_inject[session] = time.monotonic()
             self.cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": self.script}, session)
             self.cdp.send("Runtime.evaluate", {"expression": self.script}, session)
             self.probe_session(session)
@@ -1320,12 +1715,70 @@ class Atom:
 
         self.cdp.send("Target.attachToTarget", {"targetId": tid, "flatten": True}, then=attached)
 
+    def _ensure_wardrobe_outfit(self, session: str, variant: str, state: str) -> bool:
+        if "v2-wardrobe" not in self.skin_names:
+            return False
+        loaded = self.loaded_outfits.setdefault(session, set())
+        if (variant, state) in loaded:
+            return False
+        data = self.get_state_payload("v2-wardrobe", state, variant=variant)
+        if not data:
+            return False
+        loaded.add((variant, state))
+        virtual_skin = f"v2-wardrobe@{variant}"
+        self.cdp.send(
+            "Runtime.evaluate",
+            {"expression": f"window.__atom&&__atom.__loadState({json.dumps(virtual_skin)},{json.dumps(state)},{json.dumps(data)},true)"},
+            session,
+        )
+        return True
+
+    def _sync_swarm(self, swarm: dict, sessions: list[str] | None = None) -> None:
+        targets = list(self.ready_sessions) if sessions is None else sessions
+        if not targets:
+            return
+        workers = swarm.get("workers", ())
+        worker_states = {w["state"] for w in workers if w.get("state")}
+        variant_states: dict[str, set[str]] = {}
+        for w in workers:
+            var = w.get("variant")
+            if var:
+                sts = variant_states.setdefault(var, {"idle", "working", "thinking"})
+                if w.get("state"):
+                    sts.add(w["state"])
+        active = swarm.get("count", 0) > 0 or bool(swarm.get("messages"))
+        for session in targets:
+            if active and session not in self.swarm_sessions:
+                self.cdp.send("Runtime.evaluate", {"expression": self.swarm_script}, session)
+                self.swarm_sessions.add(session)
+            if active:
+                for ost in (
+                    "idle", "delegating", "thinking", "working",
+                    "running", "exploring", "typing", "watching",
+                    "asking", "dance",
+                ):
+                    self._ensure_wardrobe_outfit(session, "orchestrator", ost)
+                for var, sts in variant_states.items():
+                    for st in sorted(sts):
+                        self._ensure_wardrobe_outfit(session, var, st)
+            skin = self.session_skin.get(session)
+            if skin and worker_states:
+                for st in sorted(worker_states):
+                    self.ensure_state(session, skin, st)
+            self.cdp.send(
+                "Runtime.evaluate",
+                {"expression": f"window.__atom&&__atom.setSwarm({json.dumps(swarm)})"},
+                session,
+            )
+
     def eval_all(self, expr: str, ensure: str | None = None) -> None:
         for session in list(self.ready_sessions):
             if ensure:
                 skin = self.session_skin.get(session)
                 if skin:
                     self.ensure_state(session, skin, ensure)
+                if self.sent_swarm[0] > 0 or session in self.swarm_sessions:
+                    self._ensure_wardrobe_outfit(session, "orchestrator", ensure)
             self.cdp.send("Runtime.evaluate", {"expression": expr}, session)
 
     def trickle_preload(self) -> None:
@@ -1355,6 +1808,11 @@ class Atom:
                     self.ensure_state(session, skin, st, variant=variant)
                     self.last_preload = now_mono
                     return
+            if session not in self.swarm_sessions:
+                self.cdp.send("Runtime.evaluate", {"expression": self.swarm_script}, session)
+                self.swarm_sessions.add(session)
+                self.last_preload = now_mono
+                return
 
     def poll(self, force: bool = False) -> None:
         if self.sessions:
@@ -1396,6 +1854,12 @@ class Atom:
                 ensure=reaction[0],
             )
             self.sent_reaction = reaction[1]
+            changed = True
+        swarm = self.state.swarm_info(force=force)
+        swarm_key = self._swarm_key(swarm)
+        if swarm_key != self.sent_swarm:
+            self._sync_swarm(swarm)
+            self.sent_swarm = swarm_key
             changed = True
         if not changed:
             self.trickle_preload()

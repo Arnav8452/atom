@@ -23,6 +23,7 @@
     angry: { body: { hue: 6, sat: 1.05, val: 0.98 }, eyes: "angry" },
     sad:   { body: { hue: 214, sat: 0.32, val: 0.78 }, eyes: "sad" },
   };
+  const D = document, M = Math, P = performance;
 
   // Lazy recolour presets for states without custom sheets.
   const FALLBACK_LOOK = {
@@ -57,6 +58,8 @@
   let syncedSkin = null;
   let labApi = null;
   let labReq = null;
+  let swarmApi = null;
+  let swarmArg = null;
   let menuPt = null;
   const closeBmp = (b) => b?.close?.();
   const yieldToMain = () => new Promise((r) => {
@@ -79,8 +82,8 @@
 
   // Tilt neutral eyes in-place per sprite cell into angry (\ /) or sad (/ \) brows.
   function tiltMoodEyes(d, W, H, fw, fh, mode) {
-    const cols = Math.floor(W / fw), rows = Math.floor(H / fh);
-    const xEnd = Math.min(fw, 104), yEnd = Math.min(fh, 87);
+    const cols = M.floor(W / fw), rows = M.floor(H / fh);
+    const xEnd = M.min(fw, 104), yEnd = M.min(fh, 87);
     for (let r = 0; r < rows; r++) {
       const fy = r * fh;
       for (let c = 0; c < cols; c++) {
@@ -113,7 +116,7 @@
         for (let i = 0; i < eyes.length && !pair; i++) {
           for (let j = i + 1; j < eyes.length; j++) {
             const dx = (eyes[j].x0 + eyes[j].x1 - eyes[i].x0 - eyes[i].x1) * 0.5;
-            const dy = Math.abs((eyes[j].y0 + eyes[j].y1 - eyes[i].y0 - eyes[i].y1) * 0.5);
+            const dy = M.abs((eyes[j].y0 + eyes[j].y1 - eyes[i].y0 - eyes[i].y1) * 0.5);
             if (dx >= 12 && dx <= 32 && dy <= 5) { pair = [eyes[i], eyes[j]]; break; }
           }
         }
@@ -123,13 +126,13 @@
         if (d[mo + 3] <= 200) continue;
         const fr = d[mo], fg = d[mo + 1], fb = d[mo + 2];
         for (let idx = 0; idx < 2; idx++) {
-          const e = pair[idx], isL = idx === 0, span = Math.max(1, e.x1 - e.x0);
+          const e = pair[idx], isL = idx === 0, span = M.max(1, e.x1 - e.x0);
           for (let x = e.x0; x <= e.x1; x++) {
             const u = mode === "angry"
               ? (isL ? (x - e.x0) / span : (e.x1 - x) / span)
               : (isL ? (e.x1 - x) / span : (x - e.x0) / span);
-            const cut = Math.round(u * (mode === "angry" ? 3.2 : 3.5));
-            const endY = Math.min(e.y1, e.y0 + cut - 1);
+            const cut = M.round(u * (mode === "angry" ? 3.2 : 3.5));
+            const endY = M.min(e.y1, e.y0 + cut - 1);
             for (let y = e.y0; y <= endY; y++) {
               const o = ((fy + y) * W + (fx + x)) * 4;
               d[o] = fr; d[o + 1] = fg; d[o + 2] = fb; d[o + 3] = 255;
@@ -177,24 +180,18 @@
       let v = max / 255;
       if (body && h >= 196 && h <= 226 && s > 0.35) {
         h = body.hue;
-        s = Math.max(0, Math.min(1, s * body.sat));
-        v = Math.max(0, Math.min(1, v * body.val));
+        s = M.max(0, M.min(1, s * body.sat));
+        v = M.max(0, M.min(1, v * body.val));
       } else if (rest) {
-        s = Math.max(0, Math.min(1, s * rest.sat));
-        v = Math.max(0, Math.min(1, v * rest.val));
+        s = M.max(0, M.min(1, s * rest.sat));
+        v = M.max(0, M.min(1, v * rest.val));
       } else {
         continue;
       }
       const ch = v * s;
-      const x = ch * (1 - Math.abs(((h / 60) % 2) - 1));
+      const x = ch * (1 - M.abs(((h / 60) % 2) - 1));
       const m = v - ch;
-      let rr, gg, bb;
-      if (h < 60) { rr = ch; gg = x; bb = 0; }
-      else if (h < 120) { rr = x; gg = ch; bb = 0; }
-      else if (h < 180) { rr = 0; gg = ch; bb = x; }
-      else if (h < 240) { rr = 0; gg = x; bb = ch; }
-      else if (h < 300) { rr = x; gg = 0; bb = ch; }
-      else { rr = ch; gg = 0; bb = x; }
+      let [rr, gg, bb] = h < 60 ? [ch, x, 0] : h < 120 ? [x, ch, 0] : h < 180 ? [0, ch, x] : h < 240 ? [0, x, ch] : h < 300 ? [x, 0, ch] : [ch, 0, x];
       d[i] = (rr + m) * 255;
       d[i + 1] = (gg + m) * 255;
       d[i + 2] = (bb + m) * 255;
@@ -243,7 +240,7 @@
         entry._moodSrc = entry.bitmap;
       }
       entry._mood[moodName] = bitmap;
-      if (skinName === skin && moodColor === moodName) paintVisible();
+      if ((skinName === skin || skinName === swarmApi?.leadSkin?.()) && moodColor === moodName) paintVisible();
     });
   }
 
@@ -269,7 +266,7 @@
       own[state] = entry;
       if (!isPreview && name === skin && state === "idle") syncedSkin = name;
       if (name === skin) unlockCurtain();
-      if (name === skin && activated && (!playing || !sheet || sheetSkin !== skin || (playing === state && sheet !== entry))) {
+      if (name === skin && activated && (!playing || !sheet || sheetSkin !== skin || (playing === state && sheet !== sheetFor(playing)))) {
         start(playing || effectiveBase(), { isOneShot: oneShot });
         if (curtain) blend = null;
         place();
@@ -311,11 +308,11 @@
   }
 
   // --- element -------------------------------------------------------------------
-  const host = document.createElement("div");
+  const host = D.createElement("div");
   host.id = "atom-mascot";
   host.style.display = "none";
   const shadow = host.attachShadow({ mode: "closed" });
-  shadow.innerHTML = `<style>:host{all:initial;position:fixed;z-index:2147483000;pointer-events:none;display:none;left:0;top:0}canvas{display:block}#hit{position:absolute;left:28%;width:44%;top:34%;height:52%;pointer-events:auto;cursor:pointer}</style><canvas></canvas><div id="hit"></div>`;
+  shadow.innerHTML = `<style>:host{all:initial;position:fixed;z-index:2147483000;pointer-events:none;display:none;left:0;top:0}canvas{display:block;transition:opacity .12s ease}#hit{position:absolute;left:28%;width:44%;top:34%;height:52%;pointer-events:auto;cursor:pointer}</style><canvas></canvas><div id="hit"></div>`;
   const canvas = shadow.querySelector("canvas");
   const hit = shadow.querySelector("#hit");
   const ctx = canvas.getContext("2d");
@@ -333,7 +330,7 @@
     if (nextName === skin) return true;
     const prevSheet = sheet, prevFrame = frame, now = performance.now();
     const visible = isVis();
-    skin = nextName; writeStorage("atom.skin", skin); syncedSkin = null; updateTitle();
+    skin = nextName; writeStorage("atom.skin", skin); syncedSkin = null; updateTitle(); swarmApi?.onSkin?.();
     const ready = Boolean(sheets[skin] && Object.keys(sheets[skin]).length);
     if (visible) {
       if (curtain && (!curtain.openAt || now < curtain.openAt)) curtain.openAt = ready ? Math.max(now, curtain.startedAt + CUR[0] + CUR[1]) : 0;
@@ -540,6 +537,9 @@
   }
 
   const sheetFor = (state) => {
+    const lsk = swarmApi?.leadSkin?.();
+    const lo = lsk && sheets[lsk];
+    if (lo && (lo[state] || lo.idle)) return lo[state] || lo.working || lo.idle;
     const own = sheets[skin];
     if (!own) return null;
     if (own[state]) return own[state];
@@ -572,7 +572,7 @@
     sheetSkin = nextSheet ? skin : null;
     frame = 0;
     nextAt = 0;
-    if (moodColor && sheet) ensureMoodBitmap(skin, state, sheet, moodColor);
+    if (moodColor && sheet) ensureMoodBitmap(swarmApi?.leadSkin?.() || skin, state, sheet, moodColor);
   }
 
   function finishState() {
@@ -667,7 +667,7 @@
   function scheduleTick() {
     cancelTick();
     if (destroyed || !activated || document.hidden || !sheet || host.style.display === "none") return;
-    if (blend || moodRamping(performance.now()) || curtain) { rafId = requestAnimationFrame(tick); return; }
+    if (blend || moodRamping(performance.now()) || curtain || swarmApi?.active()) { rafId = requestAnimationFrame(tick); return; }
     const delay = nextAt ? Math.max(0, nextAt - performance.now()) : 0;
     if (delay <= 20) {
       rafId = requestAnimationFrame(tick);
@@ -707,6 +707,7 @@
       needsDraw = true;
     }
     if (needsDraw) draw(now);
+    swarmApi?.tick(now);
     scheduleTick();
   }
 
@@ -727,65 +728,66 @@
     scheduleTick();
   }
 
-  function drawSheetFrame(s, f, w, h, alpha, now) {
+  function drawSheetFrame(s, f, w, h, alpha, now, c = ctx, oMood) {
     const sx = (f % s.cols) * s.w;
     const sy = Math.floor(f / s.cols) * s.h;
-    const mix = moodMixAt(now);
-    const mb = moodColor && mix > 0.01 && s._mood && s._moodSrc === s.bitmap ? s._mood[moodColor] : null;
+    const mc = oMood !== undefined ? oMood : moodColor;
+    const mix = oMood !== undefined ? (mc ? 1 : 0) : moodMixAt(now);
+    const mb = mc && mix > 0.01 && s._mood && s._moodSrc === s.bitmap ? s._mood[mc] : null;
     if (mb && mix >= 0.99 && alpha >= 0.99) {
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(mb, sx, sy, s.w, s.h, 0, 0, w, h);
+      c.globalAlpha = alpha;
+      c.drawImage(mb, sx, sy, s.w, s.h, 0, 0, w, h);
       return;
     }
-    ctx.globalAlpha = alpha;
-    ctx.drawImage(s.bitmap, sx, sy, s.w, s.h, 0, 0, w, h);
+    c.globalAlpha = alpha;
+    c.drawImage(s.bitmap, sx, sy, s.w, s.h, 0, 0, w, h);
     if (mb && mix > 0.01) {
-      ctx.globalAlpha = alpha * mix;
-      ctx.drawImage(mb, sx, sy, s.w, s.h, 0, 0, w, h);
+      c.globalAlpha = alpha * mix;
+      c.drawImage(mb, sx, sy, s.w, s.h, 0, 0, w, h);
     }
   }
 
   function drawCurtain(now, w, h) {
-    const el = now - curtain.startedAt;
+    const cn = curtain, K = ctx, el = now - cn.startedAt;
     let edge = 124, visS = null, visF = 0, rodA = 1, hand = false, rustle = 0, spark = 0, adx = 0, ady = 0, atilt = 0;
     if (el < CUR[0]) {
-      visS = curtain.from; visF = curtain.fromFrame; rodA = Math.min(1, el / 90);
+      visS = cn.from; visF = cn.fromFrame; rodA = M.min(1, el / 90);
       if (el < 110) {
         const g = smooth01(el / 110);
-        adx = 26 * g; ady = -Math.sin(g * Math.PI) * 3; atilt = 0.1 * g; hand = g > 0.55;
+        adx = 26 * g; ady = -M.sin(g * M.PI) * 3; atilt = 0.1 * g; hand = g > 0.55;
       } else {
         const p = smooth01((el - 110) / 430);
-        edge = 124 - 104 * p; adx = Math.max(-34, Math.min(26, edge - 98));
-        ady = -Math.abs(Math.sin(p * Math.PI * 3)) * 2.5; atilt = -0.15 * Math.sin(p * Math.PI); hand = p < 0.9;
+        edge = 124 - 104 * p; adx = M.max(-34, M.min(26, edge - 98));
+        ady = -M.abs(M.sin(p * M.PI * 3)) * 2.5; atilt = -0.15 * M.sin(p * M.PI); hand = p < 0.9;
       }
-    } else if (!curtain.openAt || now < curtain.openAt) {
-      if (!curtain.openAt && el >= 3000) curtain.openAt = now;
-      edge = 20; rustle = Math.sin((el - CUR[0]) * 0.045) * 2.5; spark = 1;
-    } else if (now < curtain.openAt + CUR[2]) {
-      const q = smooth01((now - curtain.openAt) / CUR[2]);
+    } else if (!cn.openAt || now < cn.openAt) {
+      if (!cn.openAt && el >= 3000) cn.openAt = now;
+      edge = 20; rustle = M.sin((el - CUR[0]) * 0.045) * 2.5; spark = 1;
+    } else if (now < cn.openAt + CUR[2]) {
+      const q = smooth01((now - cn.openAt) / CUR[2]);
       edge = 20 + 104 * q; visS = sheet; visF = frame;
       adx = -12 * (1 - smooth01(q * 1.6));
-      ady = -Math.sin(q * Math.PI) * 3; atilt = 0.11 * Math.sin(q * Math.PI); hand = q > 0.08 && q < 0.78;
-    } else if (now < curtain.openAt + CUR[2] + CUR[3]) {
-      visS = sheet; visF = frame; rodA = Math.max(0, 1 - (now - curtain.openAt - CUR[2]) / CUR[3]); spark = 2;
+      ady = -M.sin(q * M.PI) * 3; atilt = 0.11 * M.sin(q * M.PI); hand = q > 0.08 && q < 0.78;
+    } else if (now < cn.openAt + CUR[2] + CUR[3]) {
+      visS = sheet; visF = frame; rodA = M.max(0, 1 - (now - cn.openAt - CUR[2]) / CUR[3]); spark = 2;
     } else { curtain = null; return false; }
-    const sx = w / 150, sy = h / 120, open = Boolean(curtain.openAt && now >= curtain.openAt);
+    const sx = w / 150, sy = h / 120, open = Boolean(cn.openAt && now >= cn.openAt);
     if (visS) {
-      const bow = Math.sin(smooth01((124 - edge) / 104) * Math.PI) * 11;
-      if (ctx.save && ctx.beginPath && ctx.rect && ctx.clip) { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, Math.min(w, Math.round((edge + 2 + bow) * sx)), h); ctx.clip(); }
-      else if (ctx.save) ctx.save();
-      if (ctx.translate && ctx.rotate) { ctx.translate((75 + adx) * sx, (84 + ady) * sy); ctx.rotate(atilt); ctx.translate(-75 * sx, -84 * sy); }
+      const bow = M.sin(smooth01((124 - edge) / 104) * M.PI) * 11;
+      K.save?.();
+      if (K.beginPath && K.rect && K.clip) { K.beginPath(); K.rect(0, 0, M.min(w, M.round((edge + 2 + bow) * sx)), h); K.clip(); }
+      if (K.translate && K.rotate) { K.translate((75 + adx) * sx, (84 + ady) * sy); K.rotate(atilt); K.translate(-75 * sx, -84 * sy); }
       drawSheetFrame(visS, visF, w, h, 1, now);
-      if (ctx.restore) ctx.restore();
+      K.restore?.();
     }
-    if (labApi?.drawCurtain) labApi.drawCurtain(ctx, w, h, { edge, rodA, hand, rustle, spark, el, adx, ady, open });
-    else if (ctx.fillRect) {
-      const px = (x, y, rw, rh, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x * sx), Math.round(y * sy), Math.max(1, Math.round(rw * sx)), Math.max(1, Math.round(rh * sy))); };
-      ctx.globalAlpha = rodA; px(16, 26, 118, 3, "#d4a238");
+    if (labApi?.drawCurtain) labApi.drawCurtain(K, w, h, { edge, rodA, hand, rustle, spark, el, adx, ady, open });
+    else if (K.fillRect) {
+      const px = (x, y, rw, rh, c) => { K.fillStyle = c; K.fillRect(M.round(x * sx), M.round(y * sy), M.max(1, M.round(rw * sx)), M.max(1, M.round(rh * sy))); };
+      K.globalAlpha = rodA; px(16, 26, 118, 3, "#d4a238");
       const cw = 130 - edge;
-      if (cw > 1) { px(edge, 31, cw, 76, "#d41c2c"); px(130 - Math.min(cw, 4), 31, Math.min(cw, 4), 76, "#8f0f1a"); px(edge, 105, cw, 2, "#f6c945"); }
-      if (hand) px(edge - 3, 73 + Math.round(ady * 0.5), 5, 5, "#2494f4");
-      ctx.globalAlpha = 1;
+      if (cw > 1) { const b = M.min(cw, 4); px(edge, 31, cw, 76, "#d41c2c"); px(130 - b, 31, b, 76, "#8f0f1a"); px(edge, 105, cw, 2, "#f6c945"); }
+      if (hand) px(edge - 3, 73 + M.round(ady * 0.5), 5, 5, "#2494f4");
+      K.globalAlpha = 1;
     }
     return true;
   }
@@ -890,6 +892,9 @@
 
   function hideHost() {
     curtain = null;
+    if (canvas.style.opacity) canvas.style.opacity = "";
+    if (hit.style.pointerEvents === "none") hit.style.pointerEvents = "auto";
+    swarmApi?.hide();
     if (labApi) labApi.closeMenu();
     else if (labReq === "menu") labReq = null;
     if (host.style.display !== "none") {
@@ -899,9 +904,10 @@
   }
 
   let shownAt = "";
-  function place() {
+  function place(fromTick) {
     if (destroyed || !activated) return;
-    lastPlaceAt = performance.now();
+    const skipOcc = fromTick === true;
+    lastPlaceAt = P.now();
     const found = currentBar();
     scanQuotaDom(true);
     if (!found || !sheet) {
@@ -911,17 +917,18 @@
     const { box, bar } = found;
     observeBar(bar, box);
     const r = bar.getBoundingClientRect();
-    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const vw = window.innerWidth || D.documentElement.clientWidth || 0;
+    const vh = window.innerHeight || D.documentElement.clientHeight || 0;
     if (r.width <= 120 || r.height <= 0 || r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw) {
       hideHost();
       return;
     }
-    const width = Math.round(Math.min(SIZE.max, Math.max(SIZE.min, r.width * SIZE.ofBar)));
+    const baseW = M.min(SIZE.max, M.max(SIZE.min, r.width * SIZE.ofBar));
+    const width = M.round(baseW * (swarmApi ? swarmApi.scale() : 1));
     const height = (width * sheet.h) / sheet.w;
 
     // Lightweight modal occlusion check (avoids elementFromPoint forced reflows).
-    const modal = document.querySelector?.('[role="dialog"][aria-modal="true"], dialog[open]');
+    const modal = D.querySelector?.('[role="dialog"][aria-modal="true"], dialog[open]');
     if (modal && modal !== box && !box.contains(modal) && (typeof modal.contains !== "function" || !modal.contains(box))) {
       const mr = modal.getBoundingClientRect();
       if (mr.left < r.right && mr.right > r.left && mr.top < r.bottom && mr.bottom > r.top) {
@@ -943,9 +950,9 @@
         barResizeObserver.observe(node);
       }
     };
-    for (let el = (bar !== box ? bar : box), d = 0; el && d < 6 && el !== document.body && el !== document.documentElement; el = el.parentElement, d++) {
+    for (let el = (bar !== box ? bar : box), d = 0; el && d < 6 && el !== D.body && el !== D.documentElement; el = el.parentElement, d++) {
       const p = el.parentElement;
-      if (!p || p === document.body || p === document.documentElement || isChat(p)) break;
+      if (!p || p === D.body || p === D.documentElement || isChat(p)) break;
       const raw = p.children?.length ? p.children : [el.previousElementSibling];
       const sibs = [...raw].filter((s) => s && s !== el && !isChat(s) && typeof s.getBoundingClientRect === "function");
       for (let pass = 0, moved = 1; moved && pass < 5; pass++) {
@@ -966,8 +973,8 @@
         }
       }
     }
-    const x = align === "left" ? Math.round(r.left + INSET) : Math.round(r.right - INSET - width);
-    const y = Math.max(0, Math.round(topAnchor - height * (1 - SINK)));
+    const x = align === "left" ? M.round(r.left + INSET) : M.round(r.right - INSET - width);
+    const y = M.max(0, M.round(topAnchor - height * (1 - SINK)));
     const key = `${x},${y}`;
     if (key !== shownAt) {
       host.style.transform = `translate(${x}px, ${y}px)`;
@@ -975,6 +982,7 @@
     }
     const wasHidden = host.style.display === "none";
     host.style.display = "block";
+    swarmApi?.place(r, topAnchor, align, width, height, baseW, x, y, box, skipOcc);
     if (wasHidden) {
       draw();
       scheduleTick();
@@ -1022,6 +1030,34 @@
       if (labReq === "lab") { labReq = null; labApi.open(); }
       else if (labReq === "menu") { labReq = null; labApi.openMenu(menuPt?.[0], menuPt?.[1]); }
     },
+    setSwarm(v) { swarmArg = v; swarmApi?.set(v); scheduleTick(); },
+    __mountSwarm(fn) {
+      if (destroyed || typeof fn !== "function") return;
+      swarmApi?.destroy();
+      swarmApi = fn({
+        shadow, canvas, hit, host, isChat, boxOf: () => currentBar()?.box,
+        getSheet: (st, sk) => sheets[sk || skin]?.[st] || null,
+        curSheet: () => (sheet ? { sheet, frame, state: playing } : null),
+        skin: () => skin, mood: () => mood, ensureMood: ensureMoodBitmap,
+        drawSheet: drawSheetFrame, loopRange, place, scheduleTick,
+        refresh: (withCurtain) => {
+          if (!activated || !playing) return;
+          const prev = sheet, pf = frame, now = P.now();
+          blend = null;
+          sheet = sheetFor(playing);
+          if (sheet) {
+            const n = sheet.durations?.length || 1;
+            if (frame >= n) frame %= n;
+            if (moodColor) ensureMoodBitmap(swarmApi?.leadSkin?.() || skin, playing, sheet, moodColor);
+          }
+          if (withCurtain && prev && sheet && prev !== sheet && isVis()) {
+            curtain = { from: prev, fromFrame: pf, startedAt: now, openAt: now + CUR[0] + CUR[1] };
+          }
+          paintVisible(now);
+        },
+      });
+      if (swarmArg) swarmApi?.set(swarmArg);
+    },
     setBase(state) {
       if (state === base) {
         if (!oneShot && !reaction && playing && playing !== effectiveBase() && !pending) queueBase(effectiveBase());
@@ -1045,7 +1081,7 @@
         moodColor = next;
         moodFrom = cur;
         moodTo = 1;
-        if (sheet) ensureMoodBitmap(skin, playing, sheet, next);
+        if (sheet) ensureMoodBitmap(swarmApi?.leadSkin?.() || skin, playing, sheet, next);
       } else {
         moodFrom = cur;
         moodTo = 0;
@@ -1102,27 +1138,16 @@
       limitSleep = false;
       labReq = null;
       if (labApi) { labApi.destroy(); labApi = null; }
+      if (swarmApi) { swarmApi.destroy(); swarmApi = null; }
+      swarmArg = null;
       cancelTick();
-      if (placeTimer) { clearTimeout(placeTimer); placeTimer = 0; }
-      if (waitTimer) { clearTimeout(waitTimer); waitTimer = 0; }
-      if (listenTimer) { clearTimeout(listenTimer); listenTimer = 0; }
-      if (dwellTimer) { clearTimeout(dwellTimer); dwellTimer = 0; }
-      if (limitScanTimer) { clearTimeout(limitScanTimer); limitScanTimer = 0; }
-      if (waitObserver) { waitObserver.disconnect(); waitObserver = null; }
-      if (domObserver) { domObserver.disconnect(); domObserver = null; }
-      if (footerObserver) { footerObserver.disconnect(); footerObserver = null; }
-      if (barResizeObserver) barResizeObserver.disconnect();
-      observedBar = null;
+      [placeTimer, waitTimer, listenTimer, dwellTimer, limitScanTimer].forEach((t) => t && clearTimeout(t));
+      placeTimer = waitTimer = listenTimer = dwellTimer = limitScanTimer = 0;
+      [waitObserver, domObserver, footerObserver, barResizeObserver].forEach((o) => o?.disconnect());
+      waitObserver = domObserver = footerObserver = observedBar = null;
       observedNodes = [];
       document.removeEventListener("DOMContentLoaded", onReadyCheck);
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", schedulePlace, { capture: true });
-      window.removeEventListener("transitionend", schedulePlace);
-      document.removeEventListener("focusin", place);
-      document.removeEventListener("click", scheduleLimitScan, { capture: true });
-      document.removeEventListener("input", onPromptInput, { capture: true });
-      document.removeEventListener("keydown", onPromptInput, { capture: true });
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      EV.forEach(([t, e, fn, cap]) => t.removeEventListener(e, fn, cap ? { capture: true } : undefined));
       for (const own of Object.values(sheets)) {
         for (const entry of Object.values(own)) {
           if (!entry) continue;
@@ -1135,34 +1160,27 @@
     },
     get state() {
       return {
-        skin,
-        skinTransition: curtainPhase(),
-        align,
-        playing,
-        phase: currentPhase(),
-        loop: sheet ? loopRange(sheet) : null,
-        base,
-        mood,
-        listening,
-        limitSleep,
-        labOpen: Boolean(labReq === "lab" || (labApi && labApi.isOpen())),
-        menuOpen: Boolean(labReq === "menu" || (labApi && labApi.isMenuOpen())),
-        uiModel,
-        pending,
-        reaction,
-        widthCss,
-        frame,
-        frames: sheet && sheet.durations.length,
-        activated,
+        skin, skinTransition: curtainPhase(), align, playing, phase: currentPhase(),
+        loop: sheet ? loopRange(sheet) : null, base, mood, listening, limitSleep,
+        labOpen: Boolean(labReq === "lab" || labApi?.isOpen()),
+        menuOpen: Boolean(labReq === "menu" || labApi?.isMenuOpen()),
+        swarm: swarmApi ? swarmApi.info() : null,
+        uiModel, pending, reaction, widthCss, frame,
+        frames: sheet && sheet.durations.length, activated,
       };
     },
   };
 
-  const hasPromptBox = () => Boolean(document.querySelector?.('[data-testid="agent-input-box"]'));
+  const EV = [
+    [window, "resize", place, 0, 1], [window, "scroll", schedulePlace, 1, 1], [window, "transitionend", schedulePlace, 0, 1],
+    [D, "focusin", place, 0, 1], [D, "click", scheduleLimitScan, 1, 1],
+    [D, "input", onPromptInput, 1, 1], [D, "keydown", onPromptInput, 1, 1], [D, "visibilitychange", onVisibilityChange, 0, 0],
+  ];
+  const hasPromptBox = () => Boolean(D.querySelector?.('[data-testid="agent-input-box"]'));
 
   const mount = () => {
-    if (!destroyed && !host.isConnected && document.documentElement) {
-      document.documentElement.appendChild(host);
+    if (!destroyed && !host.isConnected && D.documentElement) {
+      D.documentElement.appendChild(host);
     }
   };
 
@@ -1173,37 +1191,21 @@
   function activate() {
     if (destroyed || activated) return;
     activated = true;
-    if (waitObserver) {
-      waitObserver.disconnect();
-      waitObserver = null;
-    }
-    if (waitTimer) {
-      clearTimeout(waitTimer);
-      waitTimer = 0;
-    }
-    document.removeEventListener("DOMContentLoaded", onReadyCheck);
+    waitObserver?.disconnect(); waitObserver = null;
+    if (waitTimer) { clearTimeout(waitTimer); waitTimer = 0; }
+    D.removeEventListener("DOMContentLoaded", onReadyCheck);
     mount();
-    domObserver = new MutationObserver(() => {
-      mount();
-      schedulePlace();
-      scheduleLimitScan();
-    });
-    domObserver.observe(document.documentElement || document, { childList: true });
-    window.addEventListener("resize", place, { passive: true });
-    window.addEventListener("scroll", schedulePlace, { capture: true, passive: true });
-    window.addEventListener("transitionend", schedulePlace, { passive: true });
-    document.addEventListener("focusin", place, { passive: true });
-    document.addEventListener("click", scheduleLimitScan, { capture: true, passive: true });
-    document.addEventListener("input", onPromptInput, { capture: true, passive: true });
-    document.addEventListener("keydown", onPromptInput, { capture: true, passive: true });
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    domObserver = new MutationObserver(() => { mount(); schedulePlace(); scheduleLimitScan(); });
+    domObserver.observe(D.documentElement || D, { childList: true });
+    if (D.body && D.body !== D.documentElement) try { domObserver.observe(D.body, { childList: true }); } catch {}
+    EV.forEach(([t, e, fn, cap, pas]) => t.addEventListener(e, fn, cap || pas ? { ...(cap ? { capture: true } : {}), ...(pas ? { passive: true } : {}) } : undefined));
     scanQuotaDom(false);
   }
 
   if (hasPromptBox()) {
     activate();
   } else {
-    document.addEventListener("DOMContentLoaded", onReadyCheck, { once: true });
+    D.addEventListener("DOMContentLoaded", onReadyCheck, { once: true });
     waitObserver = new MutationObserver(() => {
       if (waitTimer) return;
       waitTimer = setTimeout(() => {
@@ -1211,6 +1213,6 @@
         onReadyCheck();
       }, 100);
     });
-    waitObserver.observe(document, { childList: true, subtree: true });
+    waitObserver.observe(D, { childList: true, subtree: true });
   }
 })();
