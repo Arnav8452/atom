@@ -22,7 +22,7 @@ Usage:
 Options:
   --force               replace a status line you already have (it is saved
                         and put back by --uninstall)
-  --skin v2|atom|chibi|base-qt   (default v2)
+  --skin v2|atom|chibi|base-qt|neon-cat   (default v2)
   --style switch        (default) bar or big view, switched with atom-toggle
   --style bar|big       always the one-line bar / always the big view
   --style auto|sprite|line   pixel Atom / one line, stacked under agy's line
@@ -45,7 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATUS_SCRIPT = os.path.join(HERE, "atom_status.py")
 MARKER = "atom_status.py"
 # Same ids as atom_status.SKINS (v2 is the default, so it needs no flag).
-SKIN_IDS = ("v2", "atom", "chibi", "base-qt")
+SKIN_IDS = ("v2", "atom", "chibi", "base-qt", "neon-cat")
 STYLES = ("switch", "bar", "big", "auto", "sprite", "line")
 # Styles that replace agy's own status line (they redraw its info).
 REPLACING_STYLES = ("switch", "bar", "big")

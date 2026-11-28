@@ -492,7 +492,7 @@ class AtomBridgeTests(unittest.TestCase):
 
     def test_generated_assets_have_valid_loop_metadata(self) -> None:
         self.assertEqual(len(atom_launch.STATES), 19)
-        self.assertEqual(atom_launch.load_skin_names(), ["atom", "base-qt", "chibi", "v2", "v2-wardrobe"])
+        self.assertEqual(atom_launch.load_skin_names(), ["atom", "base-qt", "chibi", "neon-cat", "v2", "v2-wardrobe"])
         catalog = atom_launch.load_skin_catalog()
         self.assertEqual([(c["id"], c["name"], c["states"]) for c in catalog], [
             ("atom", "Atom", 19),
@@ -500,10 +500,11 @@ class AtomBridgeTests(unittest.TestCase):
             ("v2", "Atom V2", 19),
             ("chibi", "Cozy Chibi", 19),
             ("v2-wardrobe", "Nobility Outfits", 19),
+            ("neon-cat", "Atomic Neon Cat", 19),
         ])
         wardrobe_entry = next(c for c in catalog if c["id"] == "v2-wardrobe")
         self.assertEqual(wardrobe_entry["variants"], ["carbon", "neon", "hydrogen", "orchestrator"])
-        asset_dirs = [ROOT / "assets" / s for s in ("atom", "base-qt", "v2", "chibi", "v2-wardrobe")]
+        asset_dirs = [ROOT / "assets" / s for s in ("atom", "base-qt", "v2", "chibi", "v2-wardrobe", "neon-cat")]
         asset_dirs.extend(ROOT / "assets" / "v2-wardrobe" / "variants" / v for v in ("neon", "hydrogen", "orchestrator"))
         for assets in asset_dirs:
             for state in atom_launch.STATES:

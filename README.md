@@ -215,7 +215,7 @@ Re-run setup with any of these:
 
 | Option | |
 |---|---|
-| `--skin v2` (default) · `atom` · `chibi` · `base-qt` | terminal versions of the desktop skins |
+| `--skin v2` (default) · `atom` · `chibi` · `base-qt` · `neon-cat` | terminal versions of the desktop skins |
 | `--style switch` (default) · `bar` · `big` · `sprite` | switchable / always bar / always big / big Atom under `agy`'s normal line |
 | `--color 256` · `none` | for terminals without 24-bit colour / no colour |
 
@@ -357,6 +357,7 @@ assets/v2/                      Atom V2, the default skin (19 sheets + JSON)
 assets/atom/                    the classic Atom skin: 19 lossless WebP sheets + frame/loop JSON
 assets/chibi/, base-qt/         Cozy Chibi and base qt. skins
 assets/v2-wardrobe/             Nobility Outfits: Carbon, Neon, Hydrogen, Orchestrator
+assets/neon-cat/                Atomic Neon Cat: cozy hoodie cat (19 sheets + JSON)
 assets/screenshots/             README & website screenshots
 assets/moodboard.{gif,webp}     animated 16:9 showcase card
 tools/render_all.py             code-generated renderer for all 19 states, every skin
@@ -364,6 +365,7 @@ tools/render_gallery.py         website gallery builder (GIFs + art; Pillow)
 tools/render_gemini_typing.py   base silhouette extractor & rainbow crown sampler
 tools/render_idle.py            standalone idle GIF/RGBA renderer
 tools/render_moodboard.py       animated mood board builder (GIF + WebP)
+tools/render_hoodie_cat.py      Atomic Neon Cat renderer: cuts art/hoodie_cat_poses_*.jpg (Pillow + numpy)
 tools/trigger_state.py          live preview CLI + local --gallery server
 tools/preview.html              interactive browser gallery (19 states × Normal/Angry/Sad)
 tools/make_sprite.py            custom render -> sprite sheet helper (optional Pillow)
@@ -425,6 +427,7 @@ ideas, art, memes and testing all come from there.
 | base qt. | [u/Mental-Armadillo3320](https://www.reddit.com/user/Mental-Armadillo3320/) |
 | Cozy Chibi | [u/whimsicalgods](https://www.reddit.com/user/whimsicalgods/) |
 | Nobility Outfits | [u/XXYZZYXZYX](https://www.reddit.com/user/XXYZZYXZYX/) |
+| Atomic Neon Cat | [the-kringel](https://github.com/the-kringel) |
 
 **Contributors:** [Rohan Gadakh](https://github.com/rohangadakh)
 
