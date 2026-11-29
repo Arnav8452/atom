@@ -350,7 +350,7 @@ flowchart LR
 
 - **Hooks (`plugin.json` + `hooks.json`):** Runs `python3 -S -I ./atom_hook.py <Event>` on 6 lifecycle events (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation`, `Stop`), writes per-conversation state/mood/limit JSON, and wakes the launcher via `notify.sock` (POSIX) or loopback UDP `notify.port` (Windows).
 - **In the CLI (`atom_status.py`):** `agy` runs it as its custom status line with the session state on stdin; it combines that with the same hook files and prints the bar or the big Atom. See [CLI.md](CLI.md#how-it-works).
-- **In-app rendering (`atom_launch.py` + `atom_inject.js`):** Launches Antigravity with `--remote-debugging-pipe` (POSIX) or loopback `--remote-debugging-port` (Windows), injects the `<36 KB` bootstrap, and streams WebP sprites lazily into localhost pages mounting `[data-testid="agent-input-box"]` (lazily loading `atom_lab.js` and `atom_swarm.js` on demand).
+- **In-app rendering (`atom_launch.py` + `atom_inject.js`):** Launches Antigravity with `--remote-debugging-pipe` on every OS (Windows gets the pipe handles through `STARTUPINFO.lpReserved2`; `ATOM_WIN_DEVTOOLS=port` falls back to a loopback `--remote-debugging-port`), injects the `<36 KB` bootstrap, and streams WebP sprites lazily into localhost pages mounting `[data-testid="agent-input-box"]` (lazily loading `atom_lab.js` and `atom_swarm.js` on demand).
 
 ## Project Layout
 
@@ -422,7 +422,7 @@ y≈222, so every state lines up. If a haze shows around the sprite, raise
 ## Security & Privacy
 
 - **Zero network / telemetry:** Atom never opens outbound sockets or sends data off your machine.
-- **Localhost-only injection:** `atom_launch.py` attaches only to `http(s)://127.0.0.1:<port>/` or `http(s)://localhost:<port>/` targets and uses DevTools pipes (no TCP port) on Linux/macOS or loopback-only WebSocket on Windows.
+- **Localhost-only injection:** `atom_launch.py` attaches only to `http(s)://127.0.0.1:<port>/` or `http(s)://localhost:<port>/` targets and uses a DevTools pipe (no TCP port) on Linux, macOS and Windows. Only the opt-in `ATOM_WIN_DEVTOOLS=port` fallback uses a loopback-only WebSocket, and it refuses non-loopback endpoints.
 - **User-private state & sockets:** runtime state files and UNIX wakeup sockets in `~/.antigravity-atom` use owner-only permissions (`0700` dirs, `0600` socket on POSIX) and never persist raw user prompts.
 - **CLI status line:** `atom_status.py` reads the CLI's status line JSON but never stores or prints its `email`, conversation title, paths or prompts; it writes only the current view and reaction under `~/.antigravity-atom/cli`.
 - **Isolated hooks:** `atom_hook.py` runs under `python3 -S -I` with empty stdout on `PreToolUse` so Antigravity's own permission controls remain untouched.

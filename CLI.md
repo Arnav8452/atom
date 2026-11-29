@@ -169,7 +169,7 @@ again to change them.
 | `--style line` / `--style auto` | stacked one-line Atom / pixel or one line depending on terminal width |
 | `--color 256` | for terminals without 24-bit colour (`ATOM_COLOR=256` also works) |
 | `--color none` | no colour; `NO_COLOR` is honoured too |
-| `--python CMD` | the Python to run, e.g. `--python py` on Windows |
+| `--python CMD` | the Python to run (default `python3`; on Windows `py -3` when the py launcher exists, since `python3` there is often the Microsoft Store stub) |
 | `--bin DIR` | where to put `atom-toggle` (default `~/.local/bin`) |
 | `--force` | replace a custom status line you already have (it's saved for uninstall) |
 | `--dry-run` | show what would be written, change nothing |
