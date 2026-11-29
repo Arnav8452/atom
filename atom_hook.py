@@ -347,8 +347,34 @@ def notify_launcher() -> None:
             pass
 
 
+def _arg(args: object, *keys: str) -> str:
+    """A tool argument as plain text.
+
+    Antigravity sends tool arguments as a string map whose values are JSON
+    (`{"action": "\"add\""}`), so a quoted JSON string is decoded; a plain
+    value is used as is.
+    """
+    if not isinstance(args, dict):
+        return ""
+    for key in keys:
+        value = args.get(key)
+        if value is None or value == "":
+            continue
+        if isinstance(value, str):
+            text = value.strip()
+            if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+                try:
+                    decoded = json.loads(text)
+                except ValueError:
+                    decoded = None
+                if isinstance(decoded, str):
+                    return decoded
+        return str(value)
+    return ""
+
+
 def _tool_action(args: object) -> str:
-    return str(args.get("action") or args.get("Action") or "").lower() if isinstance(args, dict) else ""
+    return _arg(args, "action", "Action").strip().lower()
 
 
 def _delegation_action(tool_call: dict) -> str | None:
@@ -385,7 +411,7 @@ def classify_tool(tool_call: dict) -> str:
             action = _tool_action(args)
             if "swarm" in tool.lower() and (action in SWARM_INFO_ACTIONS or action == "kill"):
                 return "working"
-            if str(args.get("TypeName") or "").lower() in ("browser", "research"):
+            if _arg(args, "TypeName").strip().lower() in ("browser", "research"):
                 return "exploring"
         return "delegating"
     if ASK_TOOL_RE.search(tool):
@@ -438,7 +464,7 @@ def handle(payload: dict) -> None:
         if MESSAGE_TOOL_RE.search(str(tc.get("name") or "")):
             args = tc.get("args")
             if isinstance(args, dict):
-                rec = _sanitize_conv_id(args.get("Recipient") or args.get("recipient"))
+                rec = _sanitize_conv_id(_arg(args, "Recipient", "recipient"))
                 if rec and rec != conv:
                     msg_to = rec
                     msg_ts = now

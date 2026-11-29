@@ -602,6 +602,49 @@ class HookLifecycleTests(unittest.TestCase):
         self.assertEqual(c_err.get("model"), "gemini-4-hydrogen-high")
         self.assertIn("errTs", c_err)
 
+    def test_json_encoded_tool_args_as_antigravity_sends_them(self) -> None:
+        # Antigravity's tool args are a string map with JSON values: {"action": "\"add\""}
+        conv_path = Path(self.tmp.name) / "convs" / "enc-1.json"
+
+        def tool(tool_name: str, **args: object) -> None:
+            self.assertEqual(self._run_main({
+                "hookEventName": "PreToolUse",
+                "conversationId": "enc-1",
+                "toolCall": {"name": tool_name, "args": {k: json.dumps(v) for k, v in args.items()}},
+            }), "")
+
+        tool("swarm", action="status")
+        data = json.loads(conv_path.read_text())
+        self.assertEqual(data["state"], "working")
+        self.assertNotIn("delegatedTs", data)
+
+        tool("swarm", action="add", name="sim-engine", model="gemini-4-argon-high", brief="Build the sim")
+        data = json.loads(conv_path.read_text())
+        self.assertEqual(data["state"], "delegating")
+        self.assertIn("delegatedTs", data)
+
+        tool("swarm", action="kill", name="sim-engine")
+        self.assertEqual(json.loads(conv_path.read_text())["state"], "working")
+
+        tool("invoke_subagent", TypeName="browser", Prompt="Check the docs")
+        self.assertEqual(json.loads(conv_path.read_text())["state"], "exploring")
+
+        with mock.patch.object(atom_hook.time, "time", return_value=atom_hook.time.time() + 1.0):
+            tool("send_message", Recipient="worker-conv-9", Message="hi")
+        self.assertEqual(json.loads(conv_path.read_text()).get("msgTo"), "worker-conv-9")
+
+        tool("manage_subagents", Action="kill_all")
+        self.assertNotIn("delegatedTs", json.loads(conv_path.read_text()))
+
+    def test_arg_decodes_only_json_strings(self) -> None:
+        self.assertEqual(atom_hook._arg({"action": '"add"'}, "action"), "add")
+        self.assertEqual(atom_hook._arg({"action": "add"}, "action"), "add")
+        self.assertEqual(atom_hook._arg({"n": 2}, "n"), "2")
+        self.assertEqual(atom_hook._arg({"a": '"broken'}, "a"), '"broken')
+        self.assertEqual(atom_hook._arg({"Action": '"kill_all"'}, "action", "Action"), "kill_all")
+        self.assertEqual(atom_hook._arg(None, "action"), "")
+        self.assertEqual(atom_hook._arg({"action": ""}, "action"), "")
+
     def test_swarm_wait_watching_and_single_kill_preserves_delegation(self) -> None:
         p_path = Path(self.tmp.name) / "convs" / "parent-s.json"
         w_path = Path(self.tmp.name) / "convs" / "worker-s.json"
