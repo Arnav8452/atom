@@ -67,6 +67,19 @@ QUOTA_ERROR_RE = re.compile(
     r")",
     re.IGNORECASE,
 )
+# A tool's own output (an HTTP 429 from curl, "rate limit" in a test log) is
+# not the model's quota. PostToolUse errors only count with wording the agent
+# uses for the model itself.
+MODEL_QUOTA_ERROR_RE = re.compile(
+    r"(?:"
+    r"you\s+have\s+reached\s+the\s+quota\s+limit|"
+    r"resume\s+using\s+this\s+model\s+at|"
+    r"plan(?:'s)?\s+(?:baseline\s+)?quota|"
+    r"model\b.{0,40}\b(?:quota|rate\s*limit|usage\s+limit)|"
+    r"(?:5[-\s]?hour|weekly)\s+(?:quota|limit)"
+    r")",
+    re.IGNORECASE,
+)
 QUOTA_TERM_RE = re.compile(r"QUOTA|RATE_LIMIT|RESOURCE_EXHAUSTED|USAGE_LIMIT", re.IGNORECASE)
 WEEKLY_LIMIT_RE = re.compile(r"week(?:ly)?|baseline\s+quota|next\s+week|\b\d+\s+days?\b", re.IGNORECASE)
 
@@ -163,11 +176,38 @@ def normalize_model_name(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
 
 
-def is_quota_error(term: str, error: object) -> bool:
+def is_quota_error(term: str, error: object, tool: bool = False) -> bool:
     if QUOTA_TERM_RE.search(str(term or "")):
         return True
     err_text = str(error or "")
-    return bool(err_text and QUOTA_ERROR_RE.search(err_text))
+    return bool(err_text and (MODEL_QUOTA_ERROR_RE if tool else QUOTA_ERROR_RE).search(err_text))
+
+
+LIMITS_LOCK_WAIT_SEC = 0.4   # well inside WATCHDOG_SEC; then write anyway (fail open)
+LIMITS_LOCK_STALE_SEC = 5.0  # a lock this old belongs to a hook that died
+
+
+def _acquire_limits_lock(home: str) -> str | None:
+    """Best-effort cross-process lock for the limits.json read-modify-write."""
+    path = os.path.join(home, "limits.lock")
+    deadline = time.monotonic() + LIMITS_LOCK_WAIT_SEC
+    while True:
+        try:
+            os.makedirs(home, mode=0o700, exist_ok=True)
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            return path
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(path) > LIMITS_LOCK_STALE_SEC:
+                    os.unlink(path)
+                    continue
+            except OSError:
+                pass
+        except OSError:
+            return None
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(0.01)
 
 
 def update_model_limits(
@@ -177,6 +217,18 @@ def update_model_limits(
     now: float,
     ttl: float = LIMIT_TTL_SEC,
 ) -> dict:
+    lock = _acquire_limits_lock(home)
+    try:
+        return _update_model_limits(home, model, limited, now, ttl)
+    finally:
+        if lock:
+            try:
+                os.unlink(lock)
+            except OSError:
+                pass
+
+
+def _update_model_limits(home: str, model: str, limited: bool | None, now: float, ttl: float) -> dict:
     limits_path = os.path.join(home, "limits.json")
     raw: dict = {}
     if os.path.isfile(limits_path):
@@ -248,14 +300,16 @@ def write_json(path: str, data: dict) -> None:
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(data))
-        for attempt in range(3):
+        # Windows refuses the replace while a reader has the file open; back
+        # off (5 ms .. 40 ms, about 0.2 s in all) before giving up.
+        for attempt in range(8):
             try:
                 os.replace(tmp, path)
                 break
             except PermissionError:
-                if attempt == 2:
+                if attempt == 7:
                     raise
-                time.sleep(0.005)
+                time.sleep(min(0.04, 0.005 * (attempt + 1)))
     except Exception:
         try:
             os.unlink(tmp)
@@ -471,7 +525,7 @@ def handle(payload: dict) -> None:
             elif term == "NO_TOOL_CALL" and prev_state in BUSY_STATES and prev_mood not in ("angry", "sad"):
                 write_json(emotion_path, {"emotion": "done", "ts": now})
     elif event == "PostToolUse" and err:
-        if is_quota_error("", err):
+        if is_quota_error("", err, tool=True):
             ttl = WEEKLY_LIMIT_TTL_SEC if WEEKLY_LIMIT_RE.search(err_text) else LIMIT_TTL_SEC
             update_model_limits(HOME, model or "default", True, now, ttl=ttl)
         else:

@@ -83,6 +83,39 @@ class HookLifecycleTests(unittest.TestCase):
             atom_hook.main()
         return buf.getvalue()
 
+    def _limits(self) -> dict:
+        path = Path(self.tmp.name) / "limits.json"
+        return json.loads(path.read_text()) if path.is_file() else {}
+
+    def test_tool_errors_with_429_or_rate_limit_do_not_mark_the_model(self) -> None:
+        for err in ("HTTP 429 Too Many Requests", "curl: (22) rate limit exceeded", "SyntaxError on line 429"):
+            self._run_main({"hookEventName": "PostToolUse", "conversationId": "c", "modelName": "gemini-3-pro", "error": err})
+            self.assertEqual(self._limits().get("models", {}), {}, err)
+            self.assertEqual(json.loads((Path(self.tmp.name) / "emotion.json").read_text())["emotion"], "error")
+        # The model's own quota wording still counts
+        self._run_main({"hookEventName": "PostToolUse", "conversationId": "c", "modelName": "gemini-3-pro",
+                        "error": "You have reached the quota limit for this model."})
+        self.assertIn("gemini-3-pro", self._limits()["models"])
+        # Stop keeps the broader match (the turn itself failed)
+        self.assertTrue(atom_hook.is_quota_error("", "HTTP 429 Too Many Requests"))
+
+    def test_limits_lock_is_released_and_stale_locks_are_broken(self) -> None:
+        lock = Path(self.tmp.name) / "limits.lock"
+        atom_hook.update_model_limits(self.tmp.name, "m1", True, 1000.0)
+        self.assertFalse(lock.exists())
+        # A lock left by a dead hook is ignored once stale
+        lock.write_text("")
+        os.utime(lock, (0, 0))
+        atom_hook.update_model_limits(self.tmp.name, "m2", True, 1000.0)
+        self.assertEqual(set(self._limits()["models"]), {"m1", "m2"})
+        self.assertFalse(lock.exists())
+        # A fresh lock held by another hook: wait briefly, then write anyway (fail open)
+        lock.write_text("")
+        with mock.patch.object(atom_hook, "LIMITS_LOCK_WAIT_SEC", 0.05):
+            atom_hook.update_model_limits(self.tmp.name, "m3", True, 1000.0)
+        self.assertIn("m3", self._limits()["models"])
+        self.assertTrue(lock.exists())  # not ours to delete
+
     def test_events_and_stdout_contract(self) -> None:
         out = self._run_main({"hookEventName": "SessionStart", "conversationId": "conv-1"})
         self.assertEqual(out, "{}")

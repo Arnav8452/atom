@@ -475,6 +475,35 @@ def _read_json(path: str) -> dict:
         return {}
 
 
+STALE_FILE_SEC = 24 * 3600
+
+
+# Only names this module writes itself are pruned: <uuid>.json conversation
+# files and their .<name>.<pid>.tmp leftovers. Anything else in cli/ (view.json,
+# atom_cli_setup.py's previous_statusline.json, future files) is left alone.
+_CONV_FILE = re.compile(
+    r"(?:\.)?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+    r"\.json(?:\.\d+\.tmp)?"
+)
+
+
+def prune_stale_files(folder: str, now: float, keep: tuple = ()) -> None:
+    """Delete day-old per-conversation <uuid>.json files and their .*.tmp leftovers."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for name in names:
+        if name in keep or not _CONV_FILE.fullmatch(name):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            if now - os.path.getmtime(path) > STALE_FILE_SEC:
+                os.unlink(path)
+        except OSError:
+            pass
+
+
 def _write_json(path: str, data: dict) -> None:
     parent = os.path.dirname(path)
     tmp = os.path.join(parent, f".{os.path.basename(path)}.{os.getpid()}.tmp")
@@ -617,6 +646,8 @@ def resolve(payload: dict, home: str = HOME, now: float | None = None, remember:
         detail = f"back at {_fmt_time(back_at, now)}" if back_at else "waiting for quota to reset"
 
     if remember and mem_path:
+        if not memory:  # a new conversation: drop old ones' files
+            prune_stale_files(os.path.join(home, "cli"), now, keep=("view.json",))
         _write_json(mem_path, {
             "busy": busy,
             "reaction": "" if busy else reaction,
