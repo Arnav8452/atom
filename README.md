@@ -13,7 +13,7 @@
 
 <br>
 
-<img src="assets/moodboard.gif" alt="Atom Mood Board" width="760">
+<img src="assets/readme_showcase.gif" alt="Atom Lab skin showcase: the curtain closes and Atom comes back as Atom V2, Cozy Chibi and the Orchestrator outfit" width="760">
 
 <br>
 <br>
@@ -359,6 +359,7 @@ assets/chibi/, base-qt/         Cozy Chibi and base qt. skins
 assets/v2-wardrobe/             Nobility Outfits: Carbon, Neon, Hydrogen, Orchestrator
 assets/neon-cat/                Atomic Neon Cat: cozy hoodie cat (19 sheets + JSON)
 assets/screenshots/             README & website screenshots
+assets/readme_showcase.gif      README hero: Atom Lab's curtain cycling through the skins
 assets/moodboard.{gif,webp}     animated 16:9 showcase card
 tools/render_all.py             code-generated renderer for all 19 states, every skin
 tools/render_gallery.py         website gallery builder (GIFs + art; Pillow)

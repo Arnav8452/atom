@@ -5,7 +5,7 @@ thinking, typing, running tools, finishing, getting stuck. It gets visibly annoy
 dances when you click it, and falls asleep (`Zzz`) when your model hits its quota, then wakes up
 when you switch models.
 
-![Atom's states](https://raw.githubusercontent.com/Arnav8452/atom/main/assets/moodboard.gif)
+![Atom Lab skin showcase](https://raw.githubusercontent.com/Arnav8452/atom/main/assets/readme_showcase.gif)
 
 This plugin installs Atom's **hooks**: the part that tells Atom what the agent is doing.
 To **see** Atom, do the one-time step for where you use Antigravity:
