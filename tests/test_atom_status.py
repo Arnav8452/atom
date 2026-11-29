@@ -433,16 +433,33 @@ class WindowsPythonTests(unittest.TestCase):
 
 
 class PruneTests(unittest.TestCase):
+    OLD = "0b8f3c1e-5d2a-4e7b-9c6f-1a2b3c4d5e6f"
+    NEW = "7e9d1f20-3c4b-4a5d-8e6f-abcdef012345"
+
+    def _make(self, tmp: str, now: float, files: tuple) -> None:
+        for name, age in files:
+            p = os.path.join(tmp, name)
+            Path(p).write_text("{}")
+            os.utime(p, (now - age, now - age))
+
     def test_prune_stale_files_keeps_view_and_fresh_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             now = 1_000_000.0
-            for name, age in (("old.json", 2 * 86400), (".x.json.1.tmp", 2 * 86400), ("new.json", 60),
-                              ("view.json", 9 * 86400), ("notes.txt", 9 * 86400)):
-                p = os.path.join(tmp, name)
-                Path(p).write_text("{}")
-                os.utime(p, (now - age, now - age))
+            self._make(tmp, now, ((f"{self.OLD}.json", 2 * 86400), (f".{self.OLD}.json.123.tmp", 2 * 86400),
+                                  (f"{self.NEW}.json", 60), ("view.json", 9 * 86400), ("notes.txt", 9 * 86400)))
             atom_status.prune_stale_files(tmp, now, keep=("view.json",))
-            self.assertEqual(sorted(os.listdir(tmp)), ["new.json", "notes.txt", "view.json"])
+            self.assertEqual(sorted(os.listdir(tmp)), sorted([f"{self.NEW}.json", "notes.txt", "view.json"]))
+
+    def test_previous_statusline_survives_pruning(self) -> None:
+        # atom_cli_setup.py --force saves the user's own status line here and
+        # --uninstall restores it, so pruning must never touch it.
+        with tempfile.TemporaryDirectory() as tmp:
+            now = 1_000_000.0
+            self._make(tmp, now, (("previous_statusline.json", 2 * 86400), ("view.json", 2 * 86400),
+                                  ("other.json", 2 * 86400)))
+            atom_status.prune_stale_files(tmp, now, keep=("view.json",))
+            self.assertEqual(sorted(os.listdir(tmp)), ["other.json", "previous_statusline.json", "view.json"])
+            self.assertEqual(os.path.basename(atom_cli_setup._previous_path()), "previous_statusline.json")
 
 
 class SetupTests(unittest.TestCase):

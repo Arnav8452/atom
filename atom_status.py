@@ -478,14 +478,23 @@ def _read_json(path: str) -> dict:
 STALE_FILE_SEC = 24 * 3600
 
 
+# Only names this module writes itself are pruned: <uuid>.json conversation
+# files and their .<name>.<pid>.tmp leftovers. Anything else in cli/ (view.json,
+# atom_cli_setup.py's previous_statusline.json, future files) is left alone.
+_CONV_FILE = re.compile(
+    r"(?:\.)?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+    r"\.json(?:\.\d+\.tmp)?"
+)
+
+
 def prune_stale_files(folder: str, now: float, keep: tuple = ()) -> None:
-    """Delete day-old per-conversation *.json and leftover .*.tmp files in folder."""
+    """Delete day-old per-conversation <uuid>.json files and their .*.tmp leftovers."""
     try:
         names = os.listdir(folder)
     except OSError:
         return
     for name in names:
-        if name in keep or not (name.endswith(".json") or name.endswith(".tmp")):
+        if name in keep or not _CONV_FILE.fullmatch(name):
             continue
         path = os.path.join(folder, name)
         try:
