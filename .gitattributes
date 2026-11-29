@@ -1,6 +1,7 @@
 art/ export-ignore
 tests/ export-ignore
 .github/ export-ignore
+.agents/ export-ignore
 packaging/ export-ignore
 AGENTS.md export-ignore
 CONTRIBUTING.md export-ignore
