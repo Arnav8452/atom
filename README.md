@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="site/og-image.png" alt="Atom: a pixel mascot for Google Antigravity, app and CLI" width="760">
+
 # Atom - a prompt-bar mascot for Antigravity
 
 <p align="center">
@@ -38,7 +40,17 @@ were ideated by members there; see [Community & Credits](#community--credits).
 - **19 animated states:** Code-generated `150×120` lossless WebP sprite sheets with 60fps `140 ms` crossfades and a `1.2 s` minimum dwell so rapid tool steps don't flicker.
 - **Sustained moods (`angry` & `sad`):** Frustration or insults tint Atom red/blue with tilted `\ /` or `/ \` eyes across every working animation until the reply finishes.
 - **Quota sleep & wake:** Sleeps (`Zzz`) when the active model hits its 5-hour or weekly quota limit, and wakes immediately when you switch models.
+- **Swarm crew:** When the agent delegates or runs a swarm, Atom puts on the Orchestrator outfit and calls in mini-Atoms dressed for each worker's model (built by [Omkar Joshi](https://github.com/OmkarJ212)).
 - **Responsive sizing:** Scales to 9% of the prompt bar width (72–132 px) and tracks sidebar/layout changes automatically.
+
+<p align="center">
+  <img src="assets/readme_swarm.gif" alt="Swarms bring a crew: the Orchestrator Atom calls in three mini-Atoms in hydrogen, neon and carbon outfits, they work beside it and walk back in" width="640">
+</p>
+
+<p align="center">
+  <img src="site/art/quota-protest.gif" alt="Atom with angry brows and a spiky pom-pom, holding a QUOTA RESET! picket sign" width="360"><br>
+  <sub>Out of quota one too many times.</sub>
+</p>
 
 ### Quick Controls
 
