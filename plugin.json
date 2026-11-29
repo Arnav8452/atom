@@ -1,10 +1,16 @@
 {
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "atom",
   "displayName": "Atom",
-  "version": "1.0.0",
-  "author": "Arnav8452",
+  "version": "1.1.0",
+  "description": "A pixel mascot for Antigravity's prompt bar and CLI status line that reacts to your agent's work, moods, and per-model quota limits.",
+  "logo": "assets/logo.png",
+  "author": {
+    "name": "Arnav8452",
+    "url": "https://github.com/Arnav8452"
+  },
   "license": "MIT",
-  "homepage": "https://github.com/Arnav8452/atom",
+  "homepage": "https://arnav8452.github.io/atom/",
   "repository": "https://github.com/Arnav8452/atom",
-  "description": "A pixel mascot that stands on Antigravity's prompt bar and reacts to what the agent is doing."
+  "keywords": ["mascot", "pixel-art", "companion", "status-line", "hooks", "fun"]
 }
