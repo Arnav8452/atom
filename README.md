@@ -5,10 +5,14 @@ Saved daily by `.github/workflows/traffic.yml` on main. Updated 2026-11-29.
 | Since 2026-11-24 | Total |
 |---|---|
 | Views | 872 |
+| Unique visitors, summed per day | 418 |
 | Clones (installs) | 576 |
+| Unique cloners, summed per day | 322 |
 | Stars | 67 |
 | Forks | 6 |
 
-Daily *unique* visitors and cloners can't be summed across days (one person counts once per day); see `daily.csv`.
+**Last 14 days (GitHub's de-duplicated count):** 374 unique visitors, 303 unique cloners.
 
-Files: `daily.csv` (views and clones per day), `counters.csv` (stars, forks, release downloads per day), `referrers.csv` and `pages.csv` (GitHub's 14-day top lists, one block per day), `release_downloads.csv`.
+The per-day sums count a person again on every day they come back, so they run higher than the true number of people; GitHub only de-duplicates within its 14-day window (`window_14d.csv` keeps that figure for every day).
+
+Files: `daily.csv` (views, unique visitors, clones and unique cloners per day), `window_14d.csv` (GitHub's 14-day totals as of each day), `counters.csv` (stars, forks, release downloads per day), `referrers.csv` and `pages.csv` (GitHub's 14-day top lists, one block per day), `release_downloads.csv`.
