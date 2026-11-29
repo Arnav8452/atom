@@ -7,21 +7,6 @@
    "kind": "ai"
   },
   {
-   "file": "art/hoodie_cat_poses_1.jpg",
-   "title": "Hoodie cat: sit, blink, happy, typing",
-   "kind": "ai"
-  },
-  {
-   "file": "art/hoodie_cat_poses_2.jpg",
-   "title": "Hoodie cat: sad, angry, thinking, asking",
-   "kind": "ai"
-  },
-  {
-   "file": "art/hoodie_cat_poses_3.jpg",
-   "title": "Hoodie cat: sleeping, walking, tired, dancing",
-   "kind": "ai"
-  },
-  {
    "file": "site/art/vs-splash-ref.webp",
    "title": "Opus 5.5 vs Neon",
    "kind": "ai"
@@ -144,6 +129,11 @@
    "file": "site/art/atom-smoking.gif",
    "title": "Smoke break",
    "caption": "Long agent run, nothing to do but wait: Atom puts on the shades, lights one up and keeps tapping away while the smoke curls up past the beanie."
+  },
+  {
+   "file": "site/art/atom-smoking-typing.gif",
+   "title": "Smoke break, take one",
+   "caption": "The first cut: Atom hunched over the laptop, cigarette hanging off its lip, smoke curling up past the beanie."
   }
  ]
 }
