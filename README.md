@@ -442,9 +442,9 @@ ideas, art, memes and testing all come from there.
 | base qt. | [u/Mental-Armadillo3320](https://www.reddit.com/user/Mental-Armadillo3320/) |
 | Cozy Chibi | [u/whimsicalgods](https://www.reddit.com/user/whimsicalgods/) |
 | Nobility Outfits | [u/XXYZZYXZYX](https://www.reddit.com/user/XXYZZYXZYX/) ([Omkar Joshi](https://github.com/OmkarJ212)) |
-| Atomic Neon Cat | [the-kringel](https://github.com/the-kringel) |
+| Atomic Neon Cat | [the-kringel](https://github.com/the-kringel), who also made it |
 
-**Contributors:** [Rohan Gadakh](https://github.com/rohangadakh) · [Omkar Joshi](https://github.com/OmkarJ212) (swarm mini-Atoms) · [the-kringel](https://github.com/the-kringel) (Atomic Neon Cat)
+**Contributors:** [Rohan Gadakh](https://github.com/rohangadakh) · [Omkar Joshi](https://github.com/OmkarJ212) (swarm mini-Atoms) · [the-kringel](https://github.com/the-kringel) (Atomic Neon Cat skin and its orbiting electrons, the Windows DevTools pipe that closes the open debug port, and fixes for false quota alerts, stale reload scripts and leftover temp files)
 
 **Edge cases:** [u/Altruistic-Friend372](https://www.reddit.com/user/Altruistic-Friend372/)
 
