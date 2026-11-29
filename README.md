@@ -372,6 +372,7 @@ assets/atom/                    the classic Atom skin: 19 lossless WebP sheets +
 assets/chibi/, base-qt/         Cozy Chibi and base qt. skins
 assets/v2-wardrobe/             Nobility Outfits: Carbon, Neon, Hydrogen, Orchestrator
 assets/neon-cat/                Atomic Neon Cat: cozy hoodie cat (19 sheets + JSON)
+assets/mad-scientist/           The Mad Scientist: Einstein hair, brass goggles & lab coat (19 sheets + JSON)
 assets/screenshots/             README & website screenshots
 assets/readme_showcase.gif      README hero: Atom Lab's curtain cycling through the skins
 assets/moodboard.{gif,webp}     animated 16:9 showcase card
@@ -381,6 +382,7 @@ tools/render_gemini_typing.py   base silhouette extractor & rainbow crown sample
 tools/render_idle.py            standalone idle GIF/RGBA renderer
 tools/render_moodboard.py       animated mood board builder (GIF + WebP)
 tools/render_hoodie_cat.py      Atomic Neon Cat renderer: cuts art/hoodie_cat_poses_*.jpg (Pillow + numpy)
+tools/render_mad_scientist.py   The Mad Scientist programmatic pixel-art renderer (Pillow)
 tools/trigger_state.py          live preview CLI + local --gallery server
 tools/preview.html              interactive browser gallery (19 states × Normal/Angry/Sad)
 tools/make_sprite.py            custom render -> sprite sheet helper (optional Pillow)
