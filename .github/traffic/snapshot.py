@@ -108,6 +108,11 @@ def main() -> int:
         daily.setdefault(c["timestamp"][:10], {}).update(clones=c["count"], clone_uniques=c["uniques"])
     rows = merge_daily(os.path.join(data, "daily.csv"),
                        ["date", "views", "view_uniques", "clones", "clone_uniques"], daily)
+    # GitHub's own 14-day totals: the only de-duplicated unique visitors and cloners
+    merge_daily(os.path.join(data, "window_14d.csv"),
+                ["date", "views", "view_uniques", "clones", "clone_uniques"],
+                {today: {"views": views["count"], "view_uniques": views["uniques"],
+                         "clones": clones["count"], "clone_uniques": clones["uniques"]}})
     # 14-day rolling tops, as GitHub shows them on the day they were fetched
     replace_day(os.path.join(data, "referrers.csv"), ["date", "referrer", "count", "uniques"], today,
                 [{"referrer": r["referrer"], "count": r["count"], "uniques": r["uniques"]} for r in refs])
@@ -119,13 +124,20 @@ def main() -> int:
     with open(os.path.join(data, "README.md"), "w", encoding="utf-8") as fh:
         fh.write(f"# {repo} traffic\n\nSaved daily by `.github/workflows/traffic.yml` on main. "
                  f"Updated {today}.\n\n| Since {first} | Total |\n|---|---|\n"
-                 f"| Views | {total('views')} |\n| Clones (installs) | {total('clones')} |\n"
+                 f"| Views | {total('views')} |\n| Unique visitors, summed per day | {total('view_uniques')} |\n"
+                 f"| Clones (installs) | {total('clones')} |\n| Unique cloners, summed per day | {total('clone_uniques')} |\n"
                  f"| Stars | {info['stargazers_count']} |\n| Forks | {info['forks_count']} |\n\n"
-                 "Daily *unique* visitors and cloners can't be summed across days (one person counts "
-                 "once per day); see `daily.csv`.\n\nFiles: `daily.csv` (views and clones per day), "
+                 f"**Last 14 days (GitHub's de-duplicated count):** {views['uniques']} unique visitors, "
+                 f"{clones['uniques']} unique cloners.\n\n"
+                 "The per-day sums count a person again on every day they come back, so they run higher "
+                 "than the true number of people; GitHub only de-duplicates within its 14-day window "
+                 "(`window_14d.csv` keeps that figure for every day).\n\nFiles: `daily.csv` (views, "
+                 "unique visitors, clones and unique cloners per day), `window_14d.csv` (GitHub's 14-day "
+                 "totals as of each day), "
                  "`counters.csv` (stars, forks, release downloads per day), `referrers.csv` and "
                  "`pages.csv` (GitHub's 14-day top lists, one block per day), `release_downloads.csv`.\n")
-    print(f"saved {len(rows)} days; views {total('views')}, clones {total('clones')}")
+    print(f"saved {len(rows)} days; views {total('views')}, clones {total('clones')}, "
+          f"unique cloners (14 days) {clones['uniques']}")
     return 0
 
 
