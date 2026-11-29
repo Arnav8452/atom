@@ -20,6 +20,8 @@
 
 <p align="center">A tiny, zero-dependency pixel companion that sits on the prompt bar in the <strong>Antigravity desktop app</strong> and reacts in real time to what the agent is doing.</p>
 
+<p align="center">If Atom made you smile, a ⭐ helps others find it.</p>
+
 </div>
 
 **New: skins!** Right-click on Atom to open **Atom Lab** and explore the new skins :D
