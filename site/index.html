@@ -149,7 +149,12 @@ h2 { font: 700 clamp(30px, 3.6vw, 46px)/1.08 var(--sans); letter-spacing: -.03em
 .card .art { display: flex; justify-content: center; align-items: flex-end; height: 150px; margin: -6px -6px 14px; }
 .card .art canvas { width: 180px; height: auto; aspect-ratio: 150 / 120; }
 .card .art img { image-rendering: pixelated; }
-.c2 { grid-column: span 2; } .c3 { grid-column: span 3; } .c4 { grid-column: span 4; }
+.c2 { grid-column: span 2; } .c3 { grid-column: span 3; } .c4 { grid-column: span 4; } .c6 { grid-column: span 6; }
+.swarm { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 8px 36px; align-items: center; }
+.swarm .art { height: auto; margin: -6px 0; }
+.swarm .art img { width: 100%; max-width: 560px; height: auto; display: block; }
+.swarm .by { margin-top: 14px; font: 13px var(--mono); color: var(--faint); }
+.swarm .by a { color: var(--atom); }
 .skins-row { display: flex; gap: 6px; justify-content: center; align-items: flex-end; overflow: hidden; }
 .skins-row img { width: 118px; height: auto; aspect-ratio: 150 / 120; image-rendering: pixelated; border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 12px 24px -16px rgba(0, 0, 0, .9); }
 .term-shot { border-radius: 10px; border: 1px solid var(--line); width: 100%; height: auto; display: block; margin-bottom: 16px; }
@@ -295,7 +300,8 @@ footer .fine { font: 12px var(--mono); }
   .hero .wrap, .split { grid-template-columns: 1fr; }
   .hero { padding-top: 40px; }
   .bento { grid-template-columns: repeat(2, 1fr); }
-  .c2, .c3, .c4 { grid-column: span 2; }
+  .c2, .c3, .c4, .c6 { grid-column: span 2; }
+  .swarm { grid-template-columns: 1fr; }
   .c1h { grid-column: span 1; }
   .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .credits { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -309,7 +315,7 @@ footer .fine { font: 12px var(--mono); }
   .stat:nth-child(3) { border-left: 0; }
   .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
   .bento { grid-template-columns: 1fr; }
-  .c1h, .c2, .c3, .c4 { grid-column: auto; }
+  .c1h, .c2, .c3, .c4, .c6 { grid-column: auto; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .manga { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .contrib, .fan-empty, .rules { grid-template-columns: 1fr; }
@@ -429,6 +435,14 @@ footer .fine { font: 12px var(--mono); }
         <div class="art"><div class="readout" aria-hidden="true"><div>outbound requests <b>0</b></div><div>pip packages <b>0</b></div><div>prompts on disk <b>none</b></div><div>runs on <b>stdlib</b></div></div></div>
         <h3>Local only</h3>
         <p>Python standard library, no pip installs, no telemetry, no outbound requests. Your prompts never touch disk.</p>
+      </div>
+      <div class="card c6 swarm rv">
+        <div class="art"><img src="swarm_showcase.webp" width="721" height="354" loading="lazy" alt="The Orchestrator Atom delegates: three mini-Atoms in hydrogen, neon and carbon outfits walk out, work beside it, then walk back in"></div>
+        <div>
+          <h3>Swarms bring a crew</h3>
+          <p>When your agent delegates to subagents or runs a swarm, Atom puts on the Orchestrator outfit and calls in mini-Atoms, each dressed for its worker's model. They walk out, show what their worker is doing, pass messages, and walk back in when the job is done.</p>
+          <p class="by">Built by <a href="https://github.com/OmkarJ212">Omkar Joshi</a></p>
+        </div>
       </div>
       <a class="card c3 rv" href="#cli">
         <img class="term-shot" src="cli/cli-bar.png" width="882" height="112" loading="lazy" alt="Atom's one-line status bar in Antigravity CLI showing 'done!' with a happy face">
@@ -702,6 +716,7 @@ python3 ~/.gemini/config/plugins/atom/atom_cli_setup.py</pre><button class="copy
         <h3>Nobility Outfits</h3>
         <p>four outfits, one per model</p>
         <a class="who" href="https://www.reddit.com/user/XXYZZYXZYX/">u/XXYZZYXZYX</a>
+        <a class="who" href="https://github.com/OmkarJ212">Omkar Joshi on GitHub</a>
       </div>
     </div>
     <p class="sub-h rv">Contributors &amp; supporters</p>
@@ -711,6 +726,12 @@ python3 ~/.gemini/config/plugins/atom/atom_cli_setup.py</pre><button class="copy
         <span class="role">Contributor</span>
         <h3>Rohan Gadakh</h3>
         <p class="go">GitHub →</p>
+      </a>
+      <a class="card person rv" href="https://github.com/OmkarJ212">
+        <span class="av"><img src="https://github.com/OmkarJ212.png?size=112" width="56" height="56" alt="" loading="lazy" onerror="this.remove()"></span>
+        <span class="role">Contributor · swarm</span>
+        <h3>Omkar Joshi</h3>
+        <p class="go">GitHub → · u/XXYZZYXZYX</p>
       </a>
       <a class="card person rv" href="https://www.reddit.com/r/google_antigravity/s/SxwERtnMvt">
         <span class="av" aria-hidden="true">♥</span>

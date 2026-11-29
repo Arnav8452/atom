@@ -43,7 +43,7 @@ jobs:
           src=assets/v2; [ -f "$src/idle.webp" ] || src=assets/atom
           cp "$src"/*.webp "$src"/*.json _site/sprites/
           rm -f _site/sprites/skin.json
-          cp assets/moodboard.gif _site/
+          cp assets/moodboard.gif assets/swarm_showcase.webp _site/
           cp assets/screenshots/cli-*.png _site/cli/
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
