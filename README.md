@@ -96,7 +96,7 @@ Install https://github.com/Arnav8452/atom for my OS and verify setup.
 - **Windows:** Plugin `%USERPROFILE%\.gemini\config\plugins\atom` · Shortcut `Antigravity (Atom)` (Start Menu & Desktop)
   - Command: `irm https://raw.githubusercontent.com/Arnav8452/atom/main/install.ps1 | iex`
 
-**Environment overrides:** `ATOM_REPO`, `ATOM_DIR`, `ATOM_HOME` (default `~/.antigravity-atom`), `ANTIGRAVITY_BIN`, `ANTIGRAVITY_PLUGINS_DIR`. See [`AGENTS.md`](AGENTS.md) for full details.
+**Environment overrides:** `ATOM_REPO`, `ATOM_DIR`, `ATOM_HOME` (default `~/.antigravity-atom`), `ANTIGRAVITY_BIN`, `ANTIGRAVITY_PLUGINS_DIR`. See [`AGENTS.md`](.agents/rules/AGENTS.md) for full details.
 
 **Antigravity CLI (`agy`) users:** run `agy plugin install https://github.com/Arnav8452/atom`, then `python3 ~/.gemini/config/plugins/atom/atom_cli_setup.py`, and restart `agy`. If desktop Atom is already installed, only the second command is needed. See [CLI.md](CLI.md).
 
@@ -393,7 +393,7 @@ tests/                          Python & Node.js unit test suite + GitHub Action
 site/                           atom.log product website (deployed via GitHub Pages)
 .github/                        CI, CodeQL, GitHub Pages, Dependabot & templates
 install.sh, install.ps1         Linux/macOS (.app bundle) & Windows remote/local installers
-AGENTS.md, CONTRIBUTING.md      contributor, AI-agent, governance & security documentation
+CONTRIBUTING.md, .agents/       contributor, AI-agent (rules/AGENTS.md, skills/), governance & security documentation
 SECURITY.md, CODE_OF_CONDUCT.md security policy & Contributor Covenant v2.1
 LICENSE                         MIT License
 ```
@@ -457,7 +457,7 @@ ideas, art, memes and testing all come from there.
 
 Contributions, bug reports, new animations, and extra skins are welcome!
 
-- Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before opening a pull request.
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](.agents/rules/AGENTS.md) before opening a pull request.
 - Open a [Bug Report](https://github.com/Arnav8452/atom/issues/new?template=bug_report.yml) or [Feature Request](https://github.com/Arnav8452/atom/issues/new?template=feature_request.yml).
 - Participation is governed by our [Code of Conduct](CODE_OF_CONDUCT.md).
 

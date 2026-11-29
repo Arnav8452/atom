@@ -1,4 +1,10 @@
+---
+trigger: always_on
+---
+
 # AGENTS.md — Guide for AI Agents & Contributors
+
+This file lives in `.agents/rules/` (Antigravity reads workspace rules from there; `CLAUDE.md` imports it for Claude Code). It is not at the repository root because the repository root is also the Atom plugin, and the plugin loader would flag a root `AGENTS.md` as a rule it never loads.
 
 This repository ships **Atom**, an open-source, stdlib-only prompt-bar mascot for the **Antigravity desktop app**.
 

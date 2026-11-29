@@ -116,7 +116,7 @@ python3 tools/render_all.py --skin <skin-id>
 # 2. Visually verify a dark-background 19-state contact sheet + runtime mood simulation
 #    and compare Row 1 directly against your reference art & assets/atom/.
 
-# 3. Run every repository check before finishing (the same list as AGENTS.md)
+# 3. Run every repository check before finishing (the same list as .agents/rules/AGENTS.md)
 python3 -m py_compile atom_hook.py atom_launch.py atom_status.py atom_cli_setup.py tools/render_all.py tools/render_gemini_typing.py tools/render_idle.py tools/render_moodboard.py tools/make_sprite.py tools/trigger_state.py tools/render_gallery.py tools/render_swarm_showcase.py tools/render_<skin>.py
 bash -n install.sh tools/build_assets.sh packaging/aur/PKGBUILD packaging/aur/antigravity-atom-git.install
 python3 -c 'import atom_launch, subprocess; s=atom_launch.build_bootstrap_script(); assert len(s) < 36000; subprocess.run(["node", "--check", "-"], input=s, text=True, check=True); l=atom_launch.build_lab_script(); subprocess.run(["node", "--check", "-"], input=l, text=True, check=True)'

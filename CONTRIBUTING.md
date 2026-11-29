@@ -15,7 +15,7 @@ If you want to modify or regenerate the rendered WebP sprite sheets or showcase 
 
 ## Coding & Architecture Rules
 
-Please keep these invariants intact (also summarized in [`AGENTS.md`](AGENTS.md)):
+Please keep these invariants intact (also summarized in [`AGENTS.md`](.agents/rules/AGENTS.md)):
 
 1. **Stdlib-only runtime:** Keep `atom_hook.py`, `atom_launch.py`, `install.sh`, and `install.ps1` free of external packages.
 2. **Hook safety (`atom_hook.py`):** Must execute cleanly under `python3 -S -I`, always exit `0`, never print anything to `stdout` on `PreToolUse`, and write `{}` on other hook events.
