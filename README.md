@@ -429,7 +429,7 @@ ideas, art, memes and testing all come from there.
 | Nobility Outfits | [u/XXYZZYXZYX](https://www.reddit.com/user/XXYZZYXZYX/) |
 | Atomic Neon Cat | [the-kringel](https://github.com/the-kringel) |
 
-**Contributors:** [Rohan Gadakh](https://github.com/rohangadakh)
+**Contributors:** [Rohan Gadakh](https://github.com/rohangadakh) · [Omkar Joshi](https://github.com/OmkarJ212) (swarm mini-Atoms) · [the-kringel](https://github.com/the-kringel) (Atomic Neon Cat)
 
 **Edge cases:** [u/Altruistic-Friend372](https://www.reddit.com/user/Altruistic-Friend372/)
 
