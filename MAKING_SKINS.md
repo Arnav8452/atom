@@ -8,7 +8,7 @@ Want to give Atom a new look? Community skins are welcome. This guide covers how
 - **Atom's electrons:** the five orbiting electron dots (see section 4)
 - **Atom's beanie:** the rainbow beanie, with or without the pom-pom
 
-Skin ideas from the community are credited as "ideated by" in the README and on the site. Open an issue first if you'd like feedback on an idea before drawing all 19 states.
+Open an issue first if you'd like feedback on an idea before drawing all 19 states.
 
 ---
 
