@@ -251,6 +251,8 @@ h2 { font: 700 clamp(30px, 3.6vw, 46px)/1.08 var(--sans); letter-spacing: -.03em
 .meme-card h4 { margin: 0 0 8px; font: 700 26px/1.15 var(--sans); letter-spacing: -.02em; }
 .meme-card p { margin: 0; color: var(--dim); font-size: 15.5px; max-width: 30em; }
 .meme-card .badge { display: inline-block; margin-top: 14px; }
+.meme-card a.dl { display: inline-block; margin: 14px 0 0 14px; border: 0; border-radius: 0; background: none; line-height: inherit; overflow: visible; font: 11.5px var(--mono); color: var(--faint); }
+.meme-card a.dl:hover { color: var(--atom); }
 .badge.meme::before { content: "☻ "; color: #fbe468; }
 .artgrid figcaption { padding: 12px 14px 14px; font-size: 14px; color: var(--fg); display: grid; gap: 4px; }
 .badge { font: 11px var(--mono); letter-spacing: .03em; color: var(--dim); }
@@ -1211,7 +1213,10 @@ node --test tests/test_atom_inject.mjs</pre><button class="copy" type="button">c
       link.appendChild(img); box.appendChild(link);
       var txt = el("div"); txt.appendChild(el("h4", "", a.title));
       if (a.caption) txt.appendChild(el("p", "", a.caption));
-      txt.appendChild(el("span", "badge meme", "meme")); box.appendChild(txt);
+      txt.appendChild(el("span", "badge meme", "meme"));
+      var ext = a.full.split(".").pop(), dl = el("a", "dl", "download " + ext);
+      dl.href = "gallery/" + a.full; dl.download = "atom-meme-" + a.full.split("/").pop();
+      txt.appendChild(dl); box.appendChild(txt);
       memesEl.appendChild(box);
     });
     document.getElementById("gal-memes-wrap").hidden = !memes.length;
