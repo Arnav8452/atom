@@ -59,10 +59,17 @@ say "code: $SRC"
 # 1. Hooks plugin.
 mkdir -p "$PLUGINS_DIR"
 if [ -e "$LINK" ] && [ ! -L "$LINK" ]; then
-  say "$LINK exists and is not a link; move it away and re-run"; exit 1
+  # Installed by `agy plugin install` or the Antigravity Marketplace: those
+  # hooks already drive Atom, so keep them and only add the launcher below.
+  if grep -qE '"name": *"atom"' "$LINK/plugin.json" 2>/dev/null; then
+    say "plugin: $LINK (installed by agy or the Marketplace; keeping it)"
+  else
+    say "$LINK exists and is not a link; move it away and re-run"; exit 1
+  fi
+else
+  ln -sfn "$SRC" "$LINK"
+  say "plugin: $LINK -> $SRC"
 fi
-ln -sfn "$SRC" "$LINK"
-say "plugin: $LINK -> $SRC"
 
 # 2. Launcher entry (Linux desktops). Same name as the system entry, so it
 #    replaces it in app launchers and for antigravity:// links.
