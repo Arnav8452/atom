@@ -9,3 +9,4 @@ site/ export-ignore
 tools/ export-ignore
 assets/readme_showcase.gif export-ignore
 assets/swarm_showcase.webp export-ignore
+assets/readme_swarm.gif export-ignore
