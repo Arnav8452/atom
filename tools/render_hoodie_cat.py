@@ -19,6 +19,10 @@ Processing keeps the runtime contract of atom_inject.js:
 Props (hearts, Zzz, laptop sparks, moth, mug, ...) are drawn as crisp pixel
 art on top of each frame.
 
+Atom signature (MAKING_SKINS.md): Atom's five Gemini electrons orbit the cat in
+idle, listening and watching, spin fast on steep orbits in thinking, and form
+Atom's 5-dot loading bar above the ears in typing.
+
 Usage:
   python3 tools/render_hoodie_cat.py                 # all 19 states
   python3 tools/render_hoodie_cat.py idle dance      # specific states
@@ -590,6 +594,109 @@ def thought(d: ImageDraw.ImageDraw, x: float, y: float, a: float, spin: float) -
     atom_icon(d, bx, by, 9, spin, a)
 
 
+# --- Atom's electrons -----------------------------------------------------------
+# The skin's Atom signature (MAKING_SKINS.md): Atom's five Gemini electrons orbit
+# the cat. Colour, tilt, orbit radii (already scaled 0.5x onto 150x120) and start
+# angle mirror tools/render_gemini_typing.ELECTRONS, which needs cairo and so is
+# not imported here. Blob sizes and trails match tools/render_v2.py.
+
+# (colour, tilt deg, rx, ry, phi0 rad)
+ELECTRONS: Tuple[Tuple[Color, float, float, float, float], ...] = (
+    ((100, 248, 255), -22.0, 43.0, 14.0, math.radians(140.0)),
+    ((110, 192, 255), +20.0, 41.0, 13.0, math.radians(210.0)),
+    ((198, 146, 255), -12.0, 45.0, 15.0, math.radians(280.0)),
+    ((255, 118, 230), +16.0, 43.0, 14.0, math.radians(350.0)),
+    ((255, 236, 108), -26.0, 41.0, 12.0, math.radians(60.0)),
+)
+E_REV = (+1, -1, +1, -1, +1)                       # render_v2.IDLE_REV
+THINK_TILTS = (-34.0, +38.0, -18.0, +44.0, -42.0)  # render_v2.THINK_TILTS
+WAVE_X = (47.0, 61.0, 75.0, 89.0, 103.0)           # render_v2.ATOM_WAVE_X
+WAVE_Y = 24.0                                      # loading bar just above the ears
+ORBIT = (75.0, 80.0)                               # orbit centre: the cat's chest
+RX_CAT = 1.15                                      # the cat is wider than Atom
+
+Blob = Tuple[float, int, float, float, int]  # (depth, electron, x, y, size 0..3)
+
+
+def _orbit_point(ax: float, ay: float, rx: float, ry: float, tilt_deg: float,
+                 th: float) -> Tuple[float, float, float]:
+    lx, ly = rx * math.cos(th), ry * math.sin(th)
+    t = math.radians(tilt_deg)
+    return ax + lx * math.cos(t) - ly * math.sin(t), ay + lx * math.sin(t) + ly * math.cos(t), math.sin(th)
+
+
+def _size_from_depth(ez: float) -> int:
+    return 0 if ez < -0.25 else 1 if ez < 0.15 else 2 if ez < 0.55 else 3
+
+
+def _size_from_score(s: float) -> int:
+    return 0 if s < 0.22 else 1 if s < 0.50 else 2 if s < 0.78 else 3
+
+
+def _bar_score(k: int, p: float) -> float:
+    """render_gemini_typing.loading_bar_score over one fill -> hold -> drain cycle (p 0..1)."""
+    if p < 0.50:
+        return smooth((p - k * 0.075) / 0.18)
+    if p < 0.58:
+        return 1.0
+    return 1.0 - smooth((p - 0.58 - k * 0.065) / 0.16)
+
+
+def orbits(phase: float, *, ax: float = ORBIT[0], ay: float = ORBIT[1], rx: float = RX_CAT,
+           ry: float = 1.0, tilts: Optional[Sequence[float]] = None, max_size: int = 3,
+           trail: Sequence[Tuple[float, int]] = ((0.04, 2),)) -> Tuple[List[Blob], List[Blob]]:
+    """Electron blobs and trail squares at orbit phase (whole revs per loop)."""
+    blobs: List[Blob] = []
+    trails: List[Blob] = []
+    for k, (_, tilt, erx, ery, phi0) in enumerate(ELECTRONS):
+        tl = tilts[k] if tilts is not None else tilt
+        th = phi0 + E_REV[k] * TAU * phase
+        x, y, ez = _orbit_point(ax, ay, erx * rx, ery * ry, tl, th)
+        blobs.append((ez, k, x, y, min(max_size, _size_from_depth(ez))))
+        for lag, sz in trail:
+            tx, ty, tez = _orbit_point(ax, ay, erx * rx, ery * ry, tl, th - E_REV[k] * TAU * lag)
+            trails.append((tez, k, tx, ty, sz))
+    return blobs, trails
+
+
+def blob(d: ImageDraw.ImageDraw, x: float, y: float, size: int, color: Color, a: float = 1.0) -> None:
+    """Atom's rounded pixel electron: 3x3 dot, 5x5 plus, 7x7 and 9x9 rounded blobs."""
+    if a <= 0.02:
+        return
+    cx, cy = round(x), round(y)
+    fill = color + (round(255 * min(1.0, a)),)
+    rects = {
+        0: ((-1, -1, 1, 1),),
+        1: ((-1, -2, 1, 2), (-2, -1, 2, 1)),
+        2: ((-1, -3, 1, 3), (-2, -2, 2, 2), (-3, -1, 3, 1)),
+        3: ((-1, -4, 1, 4), (-3, -3, 3, 3), (-4, -1, 4, 1)),
+    }[max(0, min(3, size))]
+    # union first so overlapping rects don't stack alpha
+    pts = {(cx + u, cy + v) for x0, y0, x1, y1 in rects
+           for u in range(x0, x1 + 1) for v in range(y0, y1 + 1)}
+    d.point(sorted(pts), fill=fill)
+
+
+def electrons(f: Frame, blobs: List[Blob], trails: List[Blob], a: float = 1.0) -> None:
+    """Depth-sort the electrons: behind the cat when ez < 0, in front otherwise."""
+    blobs = sorted(blobs)
+    trails = sorted(trails)
+
+    def layer(front: bool):
+        def draw(d: ImageDraw.ImageDraw, _im: Image.Image) -> None:
+            for ez, k, x, y, sz in trails:
+                if (ez >= 0) == front and a > 0.02:
+                    h = sz // 2
+                    d.rectangle((round(x) - h, round(y) - h, round(x) - h + sz - 1, round(y) - h + sz - 1),
+                                fill=ELECTRONS[k][0] + (round(255 * a),))
+            for ez, k, x, y, sz in blobs:
+                if (ez >= 0) == front:
+                    blob(d, x, y, sz, ELECTRONS[k][0], a)
+        return draw
+    f.under(layer(False))
+    f.over(layer(True))
+
+
 def eye_centres(name: str, left: float, top: float) -> List[Tuple[float, float]]:
     boxes = _eye_boxes(pose(name)) or []
     return [(left + (b[0] + b[2]) / 2 / K, top + (b[1] + b[3]) / 2 / K) for b in boxes]
@@ -611,7 +718,7 @@ def st_idle(i, p, e):
     f.shadow()
     v = "blink" if blinking(p) else ("look_l" if 0.48 < p < 0.6 else "")
     f.sprite(pose("sit", v), sy=breathe(p, cycles=2))
-    f.under(lambda d, im: confetti(d, p, 6))
+    electrons(f, *orbits(p))
     return f
 
 
@@ -621,6 +728,7 @@ def st_listening(i, p, e):
     tilt = 5 * math.sin(TAU * p)
     v = "blink" if blinking(p, (0.55,)) else ("look_r" if tilt < 0 else "look_l")
     f.sprite(pose("sit", v), rot=tilt, sy=breathe(p, cycles=2))
+    electrons(f, *orbits(p, max_size=2))
 
     def waves(d, im):
         for side in (-1, 1):
@@ -640,8 +748,16 @@ def st_thinking(i, p, e):
     f = Frame()
     f.shadow()
     f.sprite(pose("think"), rot=2.5 * math.sin(TAU * p), sy=breathe(p, cycles=2))
+    # Atom's thinking: electrons swing onto steep THINK_TILTS orbits and spin
+    # twice per loop with comet trails.
+    tilts = [tl + (tt - tl) * e for (_, tl, *_), tt in zip(ELECTRONS, THINK_TILTS)]
+    trail = ((0.03, 4), (0.06, 3), (0.09, 2)) if e > 0.5 else ((0.04, 2),)
+    blobs, trails = orbits(2 * p, ay=80 - 4 * e, rx=RX_CAT + 0.12 * e, ry=1 + 0.15 * e,
+                           tilts=tilts, trail=trail)
+    if e > 0.5:
+        blobs = [(ez, k, x, y, 3 if ez > 0.25 else sz) for ez, k, x, y, sz in blobs]
+    electrons(f, blobs, trails)
     f.over(lambda d, im: thought(d, 100, 36, e, TAU * p))
-    f.under(lambda d, im: confetti(d, p, 4, seed=3, a=e))
     return f
 
 
@@ -650,6 +766,34 @@ def st_typing(i, p, e):
     f.shadow(rx=28)
     bob = 1 if (i // 2) % 2 and e > 0.5 else 0
     f.sprite(pose("typing", "blink" if blinking(p, (0.5,)) else ""), foot=FOOT_Y - bob)
+    # Atom's typing: the electrons leave their orbits for the 5-dot loading bar
+    # above the cat's ears (intro), fill and drain it twice (loop), then fly home.
+    ax, ay = ORBIT
+    w = e
+    spin = 0.15 * (1 - e) * (1 if i < SPEC["typing"][1][0] else -1)
+    blobs: List[Blob] = []
+    trails: List[Blob] = []
+    for k, (_, tilt, erx, ery, phi0) in enumerate(ELECTRONS):
+        th = phi0 + E_REV[k] * TAU * spin
+        ox, oy, ez = _orbit_point(ax, ay, erx * RX_CAT, ery, tilt, th)
+        dx, dy = ox - ax, oy - ay
+        dist = math.hypot(dx, dy) + 1e-6
+        side = -1.0 if WAVE_X[k] < ax else 1.0
+        push = (11.0 + 15.0 * max(0.0, min(1.0, (oy - (ay - 10)) / 25))) * w * (1 - w)
+        x = ox + (WAVE_X[k] - ox) * w + side * push
+        y = oy + (WAVE_Y - oy) * w + dy / dist * 6.0 * w * (1 - w)
+        bar = _bar_score(k, (2 * p) % 1) if e >= 1 else 0.0
+        if w <= 0.01:
+            sz = _size_from_depth(ez)
+        elif w >= 0.99:
+            sz = _size_from_score(bar)
+        else:
+            sz = _size_from_score(max(0.0, min(1.0, (ez + 0.65) / 1.4)) * (1 - w) + bar * w)
+        blobs.append((ez + (1 - ez) * w, k, x, y, sz))
+        if w < 0.25:
+            tx, ty, tez = _orbit_point(ax, ay, erx * RX_CAT, ery, tilt, th - E_REV[k] * TAU * 0.04)
+            trails.append((tez, k, tx, ty, 2))
+    electrons(f, blobs, trails)
 
     def code(d, im):
         rnd = random.Random(11)
@@ -777,6 +921,7 @@ def st_watching(i, p, e):
     if blinking(p, (0.9,)):
         v = "blink"
     f.sprite(pose("sit", v), rot=-3 * math.sin(TAU * p))
+    electrons(f, *orbits(p, rx=RX_CAT * 0.95, max_size=2))
 
     def moth(d, im):
         flap = (i % 2) == 0
