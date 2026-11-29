@@ -277,12 +277,18 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(atom_status.render(info, 120), atom_status.render(info, 120, skin="v2"))
         self.assertEqual(atom_status.get_skin("nope"), atom_status.SKINS["v2"])
 
+    def test_neon_cat_labels_override_only_its_own_states(self) -> None:
+        cat = plain(atom_status.render({"state": "working", "mood": None, "detail": ""}, 120, "bar", "truecolor", "neon-cat"))
+        self.assertIn("making biscuits", cat)
+        v2 = plain(atom_status.render({"state": "working", "mood": None, "detail": ""}, 120, "bar", "truecolor", "v2"))
+        self.assertIn("working…", v2)
+
     def test_skins_match_desktop_skin_ids(self) -> None:
-        self.assertEqual(set(atom_status.SKINS), {"atom", "v2", "chibi", "base-qt"})
+        self.assertEqual(set(atom_status.SKINS), {"atom", "v2", "chibi", "base-qt", "neon-cat"})
 
     def test_sprite_heights(self) -> None:
         info = {"state": "idle", "mood": None, "detail": ""}
-        for skin, lines in (("v2", 7), ("atom", 5), ("chibi", 7), ("base-qt", 4)):  # v2 is 13 px, no legs
+        for skin, lines in (("v2", 7), ("atom", 5), ("chibi", 7), ("base-qt", 4), ("neon-cat", 7)):  # v2 is 13 px, no legs
             out = atom_status.render(info, 120, "sprite", "truecolor", skin)
             self.assertEqual(len(out.split("\n")), lines, skin)
 

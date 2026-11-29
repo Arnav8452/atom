@@ -162,6 +162,7 @@ again to change them.
 | `--skin atom` | the classic box Atom with a rainbow crown |
 | `--skin chibi` | **Cozy Chibi**: cat-ear beanie, white hair, cream hoodie |
 | `--skin base-qt` | **base qt.**: the original legless box |
+| `--skin neon-cat` | **Atomic Neon Cat**: cozy hoodie cat with lavender headphones and a glowing atom logo, with cat-flavoured status text |
 | `--style switch` | (default) bar or big, switched with `atom-toggle` |
 | `--style bar` / `--style big` | always the bar / always the big view |
 | `--style sprite` | the pixel Atom **under** the CLI's normal status line (keeps the CLI's own tips and timers) |

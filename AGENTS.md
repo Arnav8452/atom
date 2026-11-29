@@ -20,7 +20,7 @@ This repository ships **Atom**, an open-source, stdlib-only prompt-bar mascot fo
 
 ## Non-Negotiable Invariants
 
-1. **Zero third-party runtime dependencies:** `atom_hook.py`, `atom_launch.py`, `atom_status.py`, `atom_cli_setup.py`, and `install.sh` / `install.ps1` must stay 100% Python 3 stdlib / POSIX shell / built-in PowerShell (optional Pillow/cairo/ffmpeg are for `tools/` asset authoring only).
+1. **Zero third-party runtime dependencies:** `atom_hook.py`, `atom_launch.py`, `atom_status.py`, `atom_cli_setup.py`, and `install.sh` / `install.ps1` must stay 100% Python 3 stdlib / POSIX shell / built-in PowerShell (optional Pillow/numpy/cairo/ffmpeg are for `tools/` asset authoring only).
 2. **Hook isolation & stdout contract:** `atom_hook.py` must run cleanly under `python3 -S -I` and exit `0`. **`PreToolUse` must NEVER write to `stdout`**: Antigravity reads any JSON there as a decision, and even `{}` means *deny*, which blocks every tool call. Known non-`PreToolUse` events write `{}`; an unknown event writes nothing. Each `hooks.json` command passes its event name as `argv[1]` (`./atom_hook.py PreToolUse`), because older Antigravity builds omit `hookEventName` from the payload. The hook must **fail open**: a PreToolUse hook that exits non-zero or times out blocks the tool call, so every command ends with `|| exit 0` (valid in both `sh` and `cmd`) and `atom_hook.py` has a watchdog (`WATCHDOG_SEC`) that exits `0` silently well before the `hooks.json` timeout.
 3. **Bootstrap size & CSP safety:** `atom_launch.build_bootstrap_script()` must stay lightweight (`< 36,000` bytes) with zero embedded WebP/base64 sprites, and never rely on `Runtime.enable`, `Runtime.addBinding`, or `<img src="data:...">`.
 4. **Local-only security & privacy:** Zero network calls or telemetry. Only attach to local hub targets (`127.0.0.1` / `localhost`). Never write user prompts or secrets into state files (`~/.antigravity-atom`). Quota DOM scanning in `atom_inject.js` must never trigger from chat transcript text.
@@ -31,7 +31,7 @@ This repository ships **Atom**, an open-source, stdlib-only prompt-bar mascot fo
 Always run all checks before committing:
 
 ```bash
-python3 -m py_compile atom_hook.py atom_launch.py atom_status.py atom_cli_setup.py tools/render_all.py tools/render_gemini_typing.py tools/render_idle.py tools/render_moodboard.py tools/make_sprite.py tools/trigger_state.py tools/render_gallery.py
+python3 -m py_compile atom_hook.py atom_launch.py atom_status.py atom_cli_setup.py tools/render_all.py tools/render_gemini_typing.py tools/render_idle.py tools/render_moodboard.py tools/make_sprite.py tools/trigger_state.py tools/render_gallery.py tools/render_hoodie_cat.py
 bash -n install.sh tools/build_assets.sh packaging/aur/PKGBUILD packaging/aur/antigravity-atom-git.install
 python3 -c 'import atom_launch, subprocess; s=atom_launch.build_bootstrap_script(); assert len(s) < 36000; subprocess.run(["node", "--check", "-"], input=s, text=True, check=True)'
 python3 -m unittest discover -s tests -v
