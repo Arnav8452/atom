@@ -1,0 +1,45 @@
+name: Save traffic
+
+# GitHub keeps traffic (views, clones, referrers) for 14 days only. This saves it
+# every day to the `traffic-data` branch so the history is never lost.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: traffic
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/traffic
+      - name: Check out the data branch
+        run: |
+          if git ls-remote --exit-code --heads origin traffic-data >/dev/null; then
+            git fetch --depth 1 origin traffic-data
+            git worktree add data FETCH_HEAD
+            git -C data checkout -B traffic-data
+          else
+            git worktree add --orphan -b traffic-data data
+          fi
+      - name: Save today's traffic
+        env:
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/traffic/snapshot.py data
+      - name: Commit
+        working-directory: data
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "traffic: $(date -u +%F)"
+          git push origin traffic-data
