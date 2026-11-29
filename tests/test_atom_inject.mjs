@@ -1650,7 +1650,7 @@ test("detects Carbon/Neon/Hydrogen/Orchestrator uiModel and swaps wardrobe via _
   h.window.__atom.destroy();
 });
 
-test("vector drawCurtain renders curved billowing velvet pleats, brass rings, and 4-point stars", async () => {
+test("pixel drawCurtain renders quantized 75x60 velvet pleats, brass rod, paw, and pixel sparkles", async () => {
   const h = makeHarness({ skinNames: ["atom", "alt"] });
   let capturedApi = null;
   const origMount = h.window.__atom.__mountLab.bind(h.window.__atom);
@@ -1667,15 +1667,17 @@ test("vector drawCurtain renders curved billowing velvet pleats, brass rings, an
   assert.ok(capturedApi && typeof capturedApi.drawCurtain === "function");
 
   const runCapture = (st) => {
-    const quads = [], arcs = [], grads = [];
+    const rects = [], quads = [], arcs = [], grads = [];
+    let strokes = 0;
     const ctx = {
       globalAlpha: 1, fillStyle: "", strokeStyle: "", lineWidth: 1, lineCap: "butt",
-      fillRect() {}, save() {}, restore() {}, translate() {}, rotate() {},
+      fillRect(x, y, w, h) { rects.push({ x, y, w, h, fillStyle: ctx.fillStyle, alpha: ctx.globalAlpha }); },
+      save() {}, restore() {}, translate() {}, rotate() {},
       beginPath() {}, closePath() {}, moveTo() {}, lineTo() {},
       bezierCurveTo() {},
       quadraticCurveTo(cx, cy, x, y) { quads.push({ cx, cy, x, y }); },
       arc(x, y, r) { arcs.push({ x, y, r }); },
-      fill() {}, stroke() {},
+      fill() {}, stroke() { strokes++; },
       createLinearGradient(x0, y0, x1, y1) {
         const stops = [];
         const g = { x0, y0, x1, y1, stops, addColorStop(t, c) { stops.push([t, c]); } };
@@ -1684,18 +1686,28 @@ test("vector drawCurtain renders curved billowing velvet pleats, brass rings, an
       },
     };
     capturedApi.drawCurtain(ctx, 300, 240, st);
-    return { quads, arcs, grads };
+    return { rects, quads, arcs, grads, strokes };
   };
 
-  // Mid-pull closing: renders cylindrical velvet gradients, curved pleats/scallops, brass rings & rounded paw
+  // Mid-pull closing: pure fillRect quantized to U=2 (4px cells on 300x240 canvas), no vector curves/arcs/gradients
   const closing = runCapture({ edge: 72, rodA: 1, hand: true, rustle: 0, spark: 0, el: 325, adx: -10, ady: -2, open: false });
-  assert.ok(closing.grads.length >= 8, "expected cylindrical pleat + valance + rod gradients");
-  assert.ok(closing.quads.length >= 30, "expected smooth quadratic curves for pleats, scallops, swags, and arm");
-  assert.ok(closing.arcs.length >= 10, "expected circular arcs for brass rings, finials, tassel, and rounded paw");
+  assert.equal(closing.quads.length, 0, "expected zero vector quadratic curves");
+  assert.equal(closing.arcs.length, 0, "expected zero vector circular arcs");
+  assert.equal(closing.grads.length, 0, "expected zero linear gradients");
+  assert.equal(closing.strokes, 0, "expected zero anti-aliased strokes");
+  assert.ok(closing.rects.length >= 100, "expected rich pixel-art curtain rects");
+  assert.ok(
+    closing.rects.every((r) => r.x % 4 === 0 && r.y % 4 === 0 && r.w % 4 === 0 && r.h % 4 === 0 && r.w >= 4 && r.h >= 4),
+    "expected all curtain rects snapped to the 75x60 (4px) pixel grid",
+  );
+  assert.ok(closing.rects.some((r) => r.fillStyle === "#d41c2c"), "expected crimson pleat fills");
+  assert.ok(closing.rects.some((r) => r.fillStyle === "#e5b036"), "expected brass rod fills");
+  assert.ok(closing.rects.some((r) => r.fillStyle === "#29a0f8"), "expected pixel blue paw");
 
-  // Holding closed: renders 4-point star sparkles (each star = 4 concave quadratic curves)
+  // Holding closed: adds crisp pixel 4-point sparkles above the rod
   const holding = runCapture({ edge: 20, rodA: 1, hand: false, rustle: 1.2, spark: 1, el: 610, adx: 0, ady: 0, open: false });
-  assert.ok(holding.quads.length > closing.quads.length - 4, "expected curved pleats + 4-point star sparkles while holding");
+  assert.equal(holding.quads.length, 0);
+  assert.ok(holding.rects.some((r) => r.fillStyle === "#ffffff" && r.y < 12 * 4), "expected pixel sparkle above rod while holding");
 
   h.window.__atom.destroy();
 });

@@ -775,7 +775,7 @@
     if (visS) {
       const bow = M.sin(smooth01((124 - edge) / 104) * M.PI) * 11;
       K.save?.();
-      if (K.beginPath && K.rect && K.clip) { K.beginPath(); K.rect(0, 0, M.min(w, M.round((edge + 2 + bow) * sx)), h); K.clip(); }
+      if (K.beginPath && K.rect && K.clip) { K.beginPath(); K.rect(0, 0, M.min(w, M.round(M.round((edge + 2 + bow) * 0.5) * 2 * sx)), h); K.clip(); }
       if (K.translate && K.rotate) { K.translate((75 + adx) * sx, (84 + ady) * sy); K.rotate(atilt); K.translate(-75 * sx, -84 * sy); }
       drawSheetFrame(visS, visF, w, h, 1, now);
       K.restore?.();

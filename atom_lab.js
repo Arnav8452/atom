@@ -462,328 +462,244 @@
     document.addEventListener("keydown", onDocKeyDown, { capture: true, passive: true });
     document.addEventListener("visibilitychange", onVisibility);
 
-    function drawStar(ctx, cx, cy, r, rot, col, alpha) {
-      if (alpha <= 0.02 || r <= 0.3) return;
-      ctx.save();
-      ctx.globalAlpha *= alpha;
-      ctx.translate(cx, cy);
-      if (rot) ctx.rotate(rot);
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      for (let i = 0; i < 4; i++) {
-        const a0 = (i * Math.PI) / 2;
-        const a1 = a0 + Math.PI / 4;
-        const a2 = a0 + Math.PI / 2;
-        const px0 = Math.cos(a0) * r, py0 = Math.sin(a0) * r;
-        const cxm = Math.cos(a1) * r * 0.22, cym = Math.sin(a1) * r * 0.22;
-        const px2 = Math.cos(a2) * r, py2 = Math.sin(a2) * r;
-        if (i === 0) ctx.moveTo(px0, py0);
-        ctx.quadraticCurveTo(cxm, cym, px2, py2);
+    function drawPixelStar(ctx, px, gx, gy, size, col, alpha) {
+      if (alpha <= 0.02) return;
+      const prevA = ctx.globalAlpha;
+      ctx.globalAlpha = prevA * alpha;
+      if (size <= 0) {
+        px(gx, gy, 1, 1, col);
+      } else if (size === 1) {
+        px(gx - 1, gy, 3, 1, col);
+        px(gx, gy - 1, 1, 3, col);
+      } else {
+        px(gx - 2, gy, 5, 1, col);
+        px(gx, gy - 2, 1, 5, col);
+        px(gx - 1, gy - 1, 3, 3, col);
+        px(gx, gy, 1, 1, "#ffffff");
       }
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      ctx.globalAlpha = prevA;
     }
 
     function drawCurtain(ctx, w, h, st) {
       if (!ctx || !ctx.fillRect) return;
-      const sx = w / 150, sy = h / 120;
-
-      // Minimal mock-canvas fallback for headless unit tests without Canvas 2D path APIs
-      if (!ctx.bezierCurveTo || !ctx.quadraticCurveTo || !ctx.arc || !ctx.createLinearGradient) {
-        const px = (x, y, rw, rh, col) => {
+      // Quantize onto Atom's 75x60 coarse pixel grid (U = 2 in 150x120 sprite coords).
+      const ux = w / 75, uy = h / 60;
+      const px = (gx, gy, gw, gh, col) => {
+        if (gw <= 0 || gh <= 0) return;
+        const x0 = Math.round(gx * ux), y0 = Math.round(gy * uy);
+        const x1 = Math.round((gx + gw) * ux), y1 = Math.round((gy + gh) * uy);
+        if (x1 > x0 && y1 > y0) {
           ctx.fillStyle = col;
-          ctx.fillRect(Math.round(x * sx), Math.round(y * sy), Math.max(1, Math.round(rw * sx)), Math.max(1, Math.round(rh * sy)));
-        };
-        ctx.globalAlpha = st.rodA;
-        px(16, 26, 118, 3, "#d4a238");
-        const cw = 130 - st.edge;
-        if (cw > 1) {
-          px(st.edge, 31, cw, 76, "#d41c2c");
-          px(st.edge, 105, cw, 2, "#f6c945");
+          ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
         }
-        ctx.globalAlpha = 1;
-        return;
-      }
+      };
 
       const rightX = 131.5;
-      const rodY = 26.5;
-      const topY = 29.0;
-      const baseHemY = 106.5;
+      const rightG = 66;
+      const topGY = 15;
+      const botGY = 53;
+      const rodGY = 13;
       const u = Math.max(0, Math.min(1, (124 - st.edge) / 104));
       const swing = Math.sin(u * Math.PI);
       const isOpen = Boolean(st.open);
       const isHold = !isOpen && st.edge <= 20.5;
       const holdDt = Math.max(0, (st.el || 0) - 540);
-      // Damped cloth follow-through settle when curtain slams shut at t = 540ms
       const settle = isHold ? -5.0 * Math.exp(-holdDt / 95) * Math.cos(holdDt * 0.042) : 0;
       const dir = isOpen ? 1 : -1;
-      // Classic theatre tieback cinch when gathered open on the right (u -> 0)
       const cinch = Math.max(0, 1 - u * 4.0);
 
-      // Leading edge profile x(t) for vertical normalized t in [0..1]:
-      // Waist leads where Atom's paw pulls/pushes; heavy velvet hem billows & swings!
       const leadAt = (t) => {
         const topOff = -dir * 2.8 * swing - 1.2 * cinch;
         const midOff = dir * 3.4 * swing + 2.8 * cinch + (isHold ? Math.sin(holdDt * 0.02 + t * 3.1) * 1.3 : 0);
         const hemOff = -dir * 10.5 * swing - 2.6 * cinch + settle;
-        const a = (1 - t) * (1 - t);
-        const b = 2 * (1 - t) * t;
-        const c = t * t;
+        const a = (1 - t) * (1 - t), b = 2 * (1 - t) * t, c = t * t;
         return st.edge + a * topOff + b * midOff + c * hemOff;
       };
 
-      ctx.save();
+      ctx.save?.();
       ctx.globalAlpha = st.rodA;
 
       const cw = rightX - st.edge;
       if (cw > 1.2) {
-        // 1. Soft curved stage drop-shadow cast by the leading velvet drape
-        ctx.save();
-        ctx.fillStyle = "rgba(8, 10, 22, 0.30)";
-        ctx.beginPath();
-        ctx.moveTo((leadAt(0) - 2.5) * sx, (topY + 1) * sy);
-        ctx.quadraticCurveTo((leadAt(0.52) - 4.0) * sx, 68 * sy, (leadAt(1) - 2.5) * sx, (baseHemY + 2.5) * sy);
-        ctx.lineTo((leadAt(1) + 3.5) * sx, (baseHemY + 2.5) * sy);
-        ctx.quadraticCurveTo((leadAt(0.52) + 3.0) * sx, 68 * sy, (leadAt(0) + 2.5) * sx, (topY + 1) * sy);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-
-        // 2. Draped cylindrical crimson velvet pleats with curved motion & scalloped hem
-        // Slightly fuller folds near the center/leading edge, tighter gathered folds on the right
         const weights = [1.18, 1.12, 1.06, 1.0, 0.94, 0.88, 0.82];
-        const wSum = 7.0;
         const N = weights.length;
         const fracs = [0];
         let acc = 0;
         for (let i = 0; i < N; i++) {
-          acc += weights[i] / wSum;
+          acc += weights[i] / 7.0;
           fracs.push(acc);
         }
 
         const seamAt = (idx, t) => {
           const f = fracs[idx];
           const lx = leadAt(t);
-          // Interior pleats inherit attenuated billow + subtle dressing-room rustle ripple
           const rustleWave = isHold
             ? Math.sin(holdDt * 0.018 + idx * 1.15 + t * 2.4) * (1.6 * Math.sin(f * Math.PI) * (0.35 + 0.65 * t))
             : Math.sin((st.el || 0) * 0.014 + idx * 0.9) * (0.6 * swing * Math.sin(f * Math.PI));
           return lx + (rightX - lx) * f + rustleWave;
         };
 
-        const ringXs = [];
+        // 1. Stepped drop-shadow & 2. Pixelated crimson velvet pleats row-by-row
+        for (let gy = topGY; gy <= botGY; gy++) {
+          const t = (gy - topGY) / (botGY - topGY);
+          const leadG = Math.round(leadAt(t) / 2);
+          px(leadG - 1, gy, 1, 1, "rgba(8, 10, 22, 0.30)");
+
+          for (let i = 0; i < N; i++) {
+            const gx0 = i === 0 ? leadG : Math.round(seamAt(i, t) / 2);
+            const gx1 = i === N - 1 ? rightG : Math.round(seamAt(i + 1, t) / 2);
+            const pw = gx1 - gx0;
+            if (pw <= 0) continue;
+            const valleyL = i === 0 ? "#5a0610" : "#6b0814";
+            if (pw === 1) {
+              px(gx0, gy, 1, 1, "#d41c2c");
+            } else if (pw === 2) {
+              px(gx0, gy, 1, 1, "#d41c2c");
+              px(gx0 + 1, gy, 1, 1, "#6b0814");
+            } else if (pw === 3) {
+              px(gx0, gy, 1, 1, valleyL);
+              px(gx0 + 1, gy, 1, 1, "#d41c2c");
+              px(gx0 + 2, gy, 1, 1, "#590610");
+            } else if (pw === 4) {
+              px(gx0, gy, 1, 1, valleyL);
+              px(gx0 + 1, gy, 1, 1, "#d41c2c");
+              px(gx0 + 2, gy, 1, 1, i % 2 === 0 ? "#f23d50" : "#e32f42");
+              px(gx0 + 3, gy, 1, 1, "#590610");
+            } else {
+              px(gx0, gy, 1, 1, valleyL);
+              px(gx0 + 1, gy, 1, 1, "#b81426");
+              px(gx0 + 2, gy, pw - 4, 1, "#d41c2c");
+              const rib = gx0 + Math.floor(pw * 0.46);
+              px(rib, gy, 1, 1, i % 2 === 0 ? "#f23d50" : "#e32f42");
+              px(gx1 - 2, gy, 1, 1, "#a81122");
+              px(gx1 - 1, gy, 1, 1, "#590610");
+            }
+          }
+        }
+
+        // 3. Scalloped pixel hem, gold bullion trim & swaying fringe
+        const ringGXs = [];
         for (let i = 0; i < N; i++) {
-          const tx0 = seamAt(i, 0), tx1 = seamAt(i + 1, 0);
-          const mx0 = seamAt(i, 0.52), mx1 = seamAt(i + 1, 0.52);
-          const bx0 = seamAt(i, 1), bx1 = seamAt(i + 1, 1);
-          const pw = Math.max(0.8, (mx1 - mx0));
-          ringXs.push((tx0 + tx1) * 0.5);
+          const tx0 = Math.round(seamAt(i, 0) / 2);
+          const tx1 = i === N - 1 ? rightG : Math.round(seamAt(i + 1, 0) / 2);
+          ringGXs.push(Math.round((tx0 + tx1) * 0.5));
 
-          const rustleY = isHold ? Math.sin(holdDt * 0.022 + i * 1.3) * 1.4 : 0;
-          const yBot0 = baseHemY - 1.2 + rustleY * 0.6;
-          const yBot1 = baseHemY - 1.2 - rustleY * 0.6;
-          const yScallop = baseHemY + 2.6 + rustleY;
-
-          // Cylindrical velvet fold gradient: deep valley -> rich crimson -> plush sheen -> valley
-          const g = ctx.createLinearGradient(mx0 * sx, 0, mx1 * sx, 0);
-          g.addColorStop(0, i === 0 ? "#5a0610" : "#6b0814");
-          g.addColorStop(0.24, "#b81426");
-          g.addColorStop(0.50, i % 2 === 0 ? "#f23d50" : "#e32f42");
-          g.addColorStop(0.78, "#a81122");
-          g.addColorStop(1, "#590610");
-
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.moveTo(tx0 * sx, topY * sy);
-          // Top pinched header dip between rings
-          ctx.quadraticCurveTo(((tx0 + tx1) * 0.5) * sx, (topY + 1.4) * sy, tx1 * sx, topY * sy);
-          // Right pleat crease curve down to hem
-          ctx.quadraticCurveTo(mx1 * sx, 68 * sy, bx1 * sx, yBot1 * sy);
-          // Rounded theatre scallop along bottom hem
-          ctx.quadraticCurveTo(((bx0 + bx1) * 0.5) * sx, yScallop * sy, bx0 * sx, yBot0 * sy);
-          // Left pleat crease curve back up to rod
-          ctx.quadraticCurveTo(mx0 * sx, 68 * sy, tx0 * sx, topY * sy);
-          ctx.closePath();
-          ctx.fill();
-
-          // Soft vertical velvet sheen & valley crease stroke when pleat is wide enough
-          if (pw * sx >= 4 && ctx.stroke) {
-            ctx.strokeStyle = "rgba(255, 160, 170, 0.18)";
-            ctx.lineWidth = Math.max(0.75, 0.85 * sx);
-            ctx.beginPath();
-            ctx.moveTo((tx0 + (tx1 - tx0) * 0.46) * sx, (topY + 3) * sy);
-            ctx.quadraticCurveTo((mx0 + (mx1 - mx0) * 0.46) * sx, 68 * sy, (bx0 + (bx1 - bx0) * 0.46) * sx, (yScallop - 2.5) * sy);
-            ctx.stroke();
-          }
-
-          // Scalloped gold bullion trim & mini swaying fringe tassel at each scallop peak
-          if (ctx.stroke) {
-            ctx.strokeStyle = "#f9d86a";
-            ctx.lineWidth = Math.max(1.1, 1.5 * sy);
-            ctx.lineCap = "round";
-            ctx.beginPath();
-            ctx.moveTo(bx0 * sx, (yBot0 - 0.6) * sy);
-            ctx.quadraticCurveTo(((bx0 + bx1) * 0.5) * sx, (yScallop - 0.4) * sy, bx1 * sx, (yBot1 - 0.6) * sy);
-            ctx.stroke();
-
-            ctx.strokeStyle = "#b57912";
-            ctx.lineWidth = Math.max(0.7, 0.8 * sy);
-            const midBx = (bx0 + bx1) * 0.5;
-            const fringeTipX = midBx - dir * swing * 1.6 + rustleY * 0.4;
-            ctx.beginPath();
-            ctx.moveTo(midBx * sx, (yScallop - 0.5) * sy);
-            ctx.lineTo(fringeTipX * sx, (yScallop + 2.2) * sy);
-            ctx.stroke();
+          const bx0 = Math.round(seamAt(i, 1) / 2);
+          const bx1 = i === N - 1 ? rightG : Math.round(seamAt(i + 1, 1) / 2);
+          const pw = bx1 - bx0;
+          if (pw <= 0) continue;
+          const rustleG = isHold ? Math.round(Math.sin(holdDt * 0.022 + i * 1.3) * 0.8) : 0;
+          const hemY = botGY + rustleG;
+          if (pw >= 3) {
+            px(bx0 + 1, hemY, pw - 2, 1, "#b81426");
+            px(bx0, hemY, 1, 1, "#f9d86a");
+            px(bx1 - 1, hemY, 1, 1, "#f9d86a");
+            px(bx0 + 1, hemY + 1, pw - 2, 1, "#f9d86a");
+            const midBx = bx0 + Math.floor(pw * 0.5);
+            const fOff = Math.round(-dir * swing * 0.8 + rustleG * 0.3);
+            px(midBx + fOff, hemY + 2, 1, 1, "#b57912");
+          } else {
+            px(bx0, hemY, pw, 1, "#f9d86a");
           }
         }
 
-        // 3. Plush Scalloped Top Pelmet / Valance Swags (breaks up the top edge into theatre swags!)
-        const topLeft = leadAt(0);
-        const topSpan = Math.max(1, rightX - topLeft);
-        const swagN = Math.max(1, Math.min(4, Math.round(topSpan / 26)));
+        // 4. Pixel top pelmet / valance swags with gold trim
+        const topLeftG = Math.round(leadAt(0) / 2);
+        const topSpanG = Math.max(1, rightG - topLeftG);
+        const swagN = Math.max(1, Math.min(4, Math.round(topSpanG / 13)));
         for (let s = 0; s < swagN; s++) {
-          const sx0 = topLeft + (topSpan * s) / swagN;
-          const sx1 = topLeft + (topSpan * (s + 1)) / swagN;
-          const smid = (sx0 + sx1) * 0.5;
-          const dip = 33.8 + Math.min(2.6, topSpan * 0.022);
-          const vg = ctx.createLinearGradient(0, (topY - 1) * sy, 0, (dip + 1) * sy);
-          vg.addColorStop(0, "#7a0917");
-          vg.addColorStop(0.55, "#c9172b");
-          vg.addColorStop(1, "#8d0d1c");
-          ctx.fillStyle = vg;
-          ctx.beginPath();
-          ctx.moveTo(sx0 * sx, (topY - 0.8) * sy);
-          ctx.lineTo(sx1 * sx, (topY - 0.8) * sy);
-          ctx.quadraticCurveTo(smid * sx, (dip + 1.6) * sy, sx0 * sx, (topY - 0.8) * sy);
-          ctx.closePath();
-          ctx.fill();
-          if (ctx.stroke) {
-            ctx.strokeStyle = "#f6c945";
-            ctx.lineWidth = Math.max(0.9, 1.15 * sy);
-            ctx.beginPath();
-            ctx.moveTo(sx0 * sx, (topY - 0.3) * sy);
-            ctx.quadraticCurveTo(smid * sx, (dip + 1.4) * sy, sx1 * sx, (topY - 0.3) * sy);
-            ctx.stroke();
+          const sx0 = topLeftG + Math.round((topSpanG * s) / swagN);
+          const sx1 = topLeftG + Math.round((topSpanG * (s + 1)) / swagN);
+          const sw = sx1 - sx0;
+          if (sw < 2) continue;
+          px(sx0, topGY, sw, 1, "#8d0d1c");
+          if (sw >= 4) {
+            px(sx0 + 1, topGY, sw - 2, 1, "#c9172b");
+            px(sx0, topGY, 1, 1, "#f6c945");
+            px(sx1 - 1, topGY, 1, 1, "#f6c945");
+            px(sx0 + 1, topGY + 1, sw - 2, 1, "#f6c945");
+            if (sw >= 6) {
+              px(sx0 + 2, topGY + 1, sw - 4, 1, "#a81122");
+              px(sx0 + 2, topGY + 2, sw - 4, 1, "#f6c945");
+            }
+          } else {
+            px(sx0, topGY, sw, 1, "#f6c945");
           }
         }
 
-        // 4. Swaying Gold Cord & Teardrop Tassel on the leading edge
-        if (ctx.stroke) {
-          const anchorX = leadAt(0.48) + 1.4;
-          const anchorY = 66;
-          const swayTassel = -dir * swing * 4.2 + settle * 0.55 + (isHold ? Math.sin(holdDt * 0.026) * 1.8 : 0);
-          const bobX = anchorX + swayTassel;
-          const bobY = 79;
-          ctx.strokeStyle = "#fbd968";
-          ctx.lineWidth = Math.max(1.0, 1.2 * sx);
-          ctx.beginPath();
-          ctx.moveTo(anchorX * sx, anchorY * sy);
-          ctx.quadraticCurveTo((anchorX + swayTassel * 0.4) * sx, 73 * sy, bobX * sx, bobY * sy);
-          ctx.stroke();
-
-          ctx.fillStyle = "#f6c945";
-          ctx.beginPath();
-          ctx.arc(bobX * sx, bobY * sy, Math.max(1.3, 1.7 * sx), 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.moveTo((bobX - 1.8) * sx, (bobY + 1) * sy);
-          ctx.quadraticCurveTo(bobX * sx, (bobY - 0.5) * sy, (bobX + 1.8) * sx, (bobY + 1) * sy);
-          ctx.lineTo((bobX + 2.3 + swayTassel * 0.15) * sx, (bobY + 5.2) * sy);
-          ctx.quadraticCurveTo(bobX * sx, (bobY + 6.2) * sy, (bobX - 2.3 + swayTassel * 0.15) * sx, (bobY + 5.2) * sy);
-          ctx.closePath();
-          ctx.fill();
+        // 5. Stepped gold tieback cord & pixel tassel on the leading edge
+        const anchorGX = Math.round(leadAt(0.48) / 2) + 1;
+        const swayG = Math.round((-dir * swing * 4.2 + settle * 0.55 + (isHold ? Math.sin(holdDt * 0.026) * 1.8 : 0)) / 2);
+        const bobGX = anchorGX + swayG;
+        for (let gy = 33; gy <= 39; gy++) {
+          const t = (gy - 33) / 6;
+          const cx = anchorGX + Math.round(swayG * t * t);
+          px(cx, gy, 1, 1, "#fbd968");
         }
+        px(bobGX, 40, 1, 1, "#f6c945");
+        px(bobGX - 1, 41, 3, 1, "#f6c945");
+        px(bobGX - 1, 42, 3, 1, "#b57912");
 
-        // 5. Sliding Brass Curtain Rings along the rod
-        if (ctx.stroke) {
-          ctx.strokeStyle = "#fde07a";
-          ctx.lineWidth = Math.max(1.0, 1.25 * sx);
-          for (const rx of ringXs) {
-            ctx.beginPath();
-            ctx.arc(rx * sx, (rodY + 0.6) * sy, Math.max(1.4, 1.9 * sy), 0, Math.PI * 2);
-            ctx.stroke();
-          }
+        // 6. Pixel brass curtain rings along the rod (spaced so gathered rings stay crisp)
+        let lastRingX = -99;
+        for (const rx of ringGXs) {
+          if (rx - lastRingX < 2) continue;
+          lastRingX = rx;
+          px(rx, rodGY - 1, 2, 1, "#fde07a");
+          px(rx, rodGY + 1, 2, 1, "#fde07a");
         }
       }
 
-      // 6. Cylindrical Brushed Brass Curtain Rod & Turned Spherical Finials
-      const rodGrad = ctx.createLinearGradient(0, (rodY - 1.8) * sy, 0, (rodY + 1.8) * sy);
-      rodGrad.addColorStop(0, "#fff2a6");
-      rodGrad.addColorStop(0.45, "#e5b036");
-      rodGrad.addColorStop(1, "#8c5810");
-      ctx.fillStyle = rodGrad;
-      ctx.beginPath();
-      ctx.moveTo(15 * sx, (rodY - 1.5) * sy);
-      ctx.lineTo(135 * sx, (rodY - 1.5) * sy);
-      ctx.arc(135 * sx, rodY * sy, 1.5 * sy, -Math.PI / 2, Math.PI / 2);
-      ctx.lineTo(15 * sx, (rodY + 1.5) * sy);
-      ctx.arc(15 * sx, rodY * sy, 1.5 * sy, Math.PI / 2, -Math.PI / 2);
-      ctx.closePath();
-      ctx.fill();
-
-      for (const fx of [13.5, 136.5]) {
-        ctx.fillStyle = "#c98b1d";
-        ctx.beginPath();
-        ctx.arc(fx * sx, rodY * sy, Math.max(2.2, 3.1 * sy), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#fff3b0";
-        ctx.beginPath();
-        ctx.arc((fx - 0.8) * sx, (rodY - 0.9) * sy, Math.max(0.9, 1.2 * sy), 0, Math.PI * 2);
-        ctx.fill();
+      // 7. Pixel brass curtain rod & chamfered spherical finials
+      px(8, rodGY - 1, 59, 1, "#fff2a6");
+      px(8, rodGY, 59, 1, "#e5b036");
+      px(8, rodGY + 1, 59, 1, "#8c5810");
+      for (const fx of [6, 68]) {
+        px(fx, rodGY - 2, 2, 1, "#e5b036");
+        px(fx - 1, rodGY - 1, 4, 1, "#e5b036");
+        px(fx - 1, rodGY - 1, 1, 1, "#fff3b0");
+        px(fx, rodGY - 1, 1, 1, "#f9d86a");
+        px(fx - 1, rodGY, 4, 1, "#c98b1d");
+        px(fx + 2, rodGY, 1, 1, "#8c5810");
+        px(fx, rodGY + 1, 2, 1, "#8c5810");
       }
 
-      // 7. Smooth Plump Rounded Blue Paw gripping the curtain waist
+      // 8. Pixel blue arm & rounded pixel paw gripping the curtain waist
       if (st.hand) {
-        const gripX = leadAt(0.55);
-        const handY = 73.5 + (st.ady || 0) * 0.45;
-        const shX = 75 + (st.adx || 0) + 19;
-        if (gripX > shX - 2 && gripX - shX <= 24 && ctx.stroke) {
-          ctx.strokeStyle = "#0c4b85";
-          ctx.lineWidth = Math.max(3.2, 5.4 * sy);
-          ctx.lineCap = "round";
-          ctx.beginPath();
-          ctx.moveTo(shX * sx, (handY + 1) * sy);
-          ctx.quadraticCurveTo(((shX + gripX) * 0.5) * sx, (handY - 1.2) * sy, gripX * sx, handY * sy);
-          ctx.stroke();
-
-          ctx.strokeStyle = "#299cf6";
-          ctx.lineWidth = Math.max(2.0, 3.4 * sy);
-          ctx.beginPath();
-          ctx.moveTo(shX * sx, (handY + 0.6) * sy);
-          ctx.quadraticCurveTo(((shX + gripX) * 0.5) * sx, (handY - 1.5) * sy, gripX * sx, (handY - 0.2) * sy);
-          ctx.stroke();
+        const gripGX = Math.round(leadAt(0.55) / 2);
+        const handGY = Math.round((73.5 + (st.ady || 0) * 0.45) / 2);
+        const shGX = Math.round((75 + (st.adx || 0) + 19) / 2);
+        if (gripGX > shGX - 1 && gripGX - shGX <= 12) {
+          const ax0 = Math.min(shGX, gripGX);
+          const aw = Math.abs(gripGX - shGX) + 1;
+          px(ax0, handGY - 1, aw, 1, "#0c4b85");
+          px(ax0, handGY, aw, 1, "#299cf6");
+          px(ax0, handGY + 1, aw, 1, "#0c4b85");
         }
-        const pr = Math.max(2.6, 3.6 * Math.min(sx, sy));
-        ctx.fillStyle = "#0c4b85";
-        ctx.beginPath();
-        ctx.arc((gripX - 0.8) * sx, handY * sy, pr + Math.max(0.9, 1.1 * sx), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#29a0f8";
-        ctx.beginPath();
-        ctx.arc((gripX - 0.8) * sx, handY * sy, pr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#8ce8ff";
-        ctx.beginPath();
-        ctx.arc((gripX - 1.9) * sx, (handY - 1.1) * sy, pr * 0.38, 0, Math.PI * 2);
-        ctx.fill();
+        px(gripGX - 1, handGY - 2, 2, 1, "#0c4b85");
+        px(gripGX - 2, handGY - 1, 1, 2, "#0c4b85");
+        px(gripGX + 1, handGY - 1, 1, 2, "#0c4b85");
+        px(gripGX - 1, handGY - 1, 1, 1, "#8ce8ff");
+        px(gripGX, handGY - 1, 1, 1, "#29a0f8");
+        px(gripGX - 1, handGY, 2, 1, "#29a0f8");
+        px(gripGX - 1, handGY + 1, 2, 1, "#0c4b85");
       }
 
-      // 8. Smooth Curved 4-Point Star Sparkles during hold & reveal
-      const spRot = ((st.el || 0) * 0.0025) % (Math.PI * 2);
+      // 9. Crisp 4-point pixel '+' / star sparkles during hold & reveal
+      const p1 = Math.sin((st.el || 0) * 0.016);
+      const p2 = Math.cos((st.el || 0) * 0.016);
+      const sz = (v) => (v > 0.35 ? 2 : v > -0.35 ? 1 : 0);
       if (st.spark === 1) {
-        const pulse = 0.80 + 0.25 * Math.sin((st.el || 0) * 0.016);
-        const pulse2 = 0.80 + 0.25 * Math.cos((st.el || 0) * 0.016);
-        drawStar(ctx, 54 * sx, 16 * sy, 4.8 * sx * pulse, spRot * 0.35, "#fde07a", 0.96);
-        drawStar(ctx, 94 * sx, 14 * sy, 4.0 * sx * pulse2, -spRot * 0.4, "#ffffff", 0.92);
-        drawStar(ctx, 74 * sx, 18 * sy, 3.3 * sx * pulse2, spRot * 0.25, "#fde07a", 0.85);
+        drawPixelStar(ctx, px, 27, 8, sz(p1), "#fde07a", 0.96);
+        drawPixelStar(ctx, px, 47, 7, sz(p2), "#ffffff", 0.92);
+        drawPixelStar(ctx, px, 37, 9, sz(-p1), "#fde07a", 0.85);
       } else if (st.spark === 2) {
-        drawStar(ctx, 44 * sx, 18 * sy, 4.6 * sx, spRot * 0.3, "#ffffff", st.rodA);
-        drawStar(ctx, 104 * sx, 16 * sy, 5.0 * sx, -spRot * 0.3, "#fde07a", st.rodA);
-        drawStar(ctx, 74 * sx, 12 * sy, 4.0 * sx, 0, "#ffffff", st.rodA);
+        drawPixelStar(ctx, px, 22, 9, 2, "#ffffff", st.rodA);
+        drawPixelStar(ctx, px, 52, 8, 2, "#fde07a", st.rodA);
+        drawPixelStar(ctx, px, 37, 6, 1, "#ffffff", st.rodA);
       }
 
-      ctx.restore();
+      ctx.restore?.();
     }
 
     return {
