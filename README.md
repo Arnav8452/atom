@@ -429,7 +429,7 @@ ideas, art, memes and testing all come from there.
 | Atom V2 (the default) | [u/AaverageRed](https://www.reddit.com/user/AaverageRed/) |
 | base qt. | [u/Mental-Armadillo3320](https://www.reddit.com/user/Mental-Armadillo3320/) |
 | Cozy Chibi | [u/whimsicalgods](https://www.reddit.com/user/whimsicalgods/) |
-| Nobility Outfits | [u/XXYZZYXZYX](https://www.reddit.com/user/XXYZZYXZYX/) |
+| Nobility Outfits | [u/XXYZZYXZYX](https://www.reddit.com/user/XXYZZYXZYX/) ([Omkar Joshi](https://github.com/OmkarJ212)) |
 | Atomic Neon Cat | [the-kringel](https://github.com/the-kringel) |
 
 **Contributors:** [Rohan Gadakh](https://github.com/rohangadakh) · [Omkar Joshi](https://github.com/OmkarJ212) (swarm mini-Atoms) · [the-kringel](https://github.com/the-kringel) (Atomic Neon Cat)
