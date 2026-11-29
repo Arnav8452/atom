@@ -27,7 +27,7 @@
 </div>
 
 **New: skins!** Right-click on Atom to open **Atom Lab** and explore the new skins :D
-(Atom V2, Cozy Chibi, base qt. and the Nobility Outfits).
+(Atom V2, Cozy Chibi, base qt. and the Nobility Outfits). Want to make your own? See [MAKING_SKINS.md](MAKING_SKINS.md).
 
 **New: Atom for Antigravity CLI.** Atom also lives in `agy`'s status line, as a
 one-line bar or a big pixel Atom V2 that you switch between with `atom-toggle`.

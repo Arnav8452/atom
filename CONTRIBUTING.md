@@ -1,6 +1,6 @@
 # Contributing to Atom
 
-Thanks for helping improve **Atom**! Bug reports, performance improvements, packaging fixes, new animations, and extra skins are all welcome.
+Thanks for helping improve **Atom**! Bug reports, performance improvements, packaging fixes, new animations, and extra skins are all welcome. To make a skin, start with [MAKING_SKINS.md](MAKING_SKINS.md).
 
 ## Development Setup
 
