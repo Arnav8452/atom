@@ -39,8 +39,6 @@ jobs:
         run: |
           mkdir -p _site/sprites _site/cli
           cp site/index.html site/og-image.png site/sitemap.xml _site/
-          # Idle previews for skins credited on the site before they reach main
-          mkdir -p _site/credit && cp site/credit/*.gif _site/credit/
           # Site sprites: Atom V2 (the default skin) when present, else the classic Atom
           src=assets/v2; [ -f "$src/idle.webp" ] || src=assets/atom
           cp "$src"/*.webp "$src"/*.json _site/sprites/
