@@ -1170,7 +1170,7 @@ node --test tests/test_atom_inject.mjs</pre><button class="copy" type="button">c
     return fig;
   }
 
-  fetch("gallery/gallery.json").then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (d) {
+  fetch("gallery/gallery.json", { cache: "no-cache" }).then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (d) {
     var skins = d.skins || [];
     if (!skins.length) throw 0;
     document.getElementById("stat-skins").textContent = skins.length;
