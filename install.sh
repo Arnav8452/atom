@@ -186,7 +186,7 @@ EOF
   <key>CFBundleName</key><string>Antigravity (Atom)</string>
   <key>CFBundleDisplayName</key><string>Antigravity (Atom)</string>
   <key>CFBundleIdentifier</key><string>com.arnav8452.antigravity-atom</string>
-  <key>CFBundleVersion</key><string>1.2.1</string>
+  <key>CFBundleVersion</key><string>1.2.2</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>antigravity-atom</string>
 $ICON_KEY
