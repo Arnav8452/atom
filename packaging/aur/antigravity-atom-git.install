@@ -1,7 +1,7 @@
 post_install() {
   echo "[atom] Installed to /opt/antigravity-atom."
   echo "[atom] Launch 'antigravity-atom' (auto-links hooks on first run) or run 'atom-setup'"
-  echo "[atom] to override your user ~/.local/share/applications/antigravity.desktop entry."
+  echo "[atom] to install the user 'Antigravity (Atom)' desktop launcher and hooks (pass '--replace-launcher' to override antigravity.desktop)."
 }
 
 post_upgrade() {

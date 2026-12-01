@@ -1,68 +1,50 @@
 # Atom
 
-A tiny pixel mascot that lives in Antigravity and reacts in real time to what your agent is doing:
-thinking, typing, running tools, finishing, getting stuck. It gets visibly annoyed if you insult it,
-dances when you click it, and falls asleep (`Zzz`) when your model hits its quota, then wakes up
-when you switch models.
+A tiny pixel mascot for **Antigravity CLI (`agy`)** that lives in the status line and reacts in real time to what your agent is doing: thinking, typing, running tools, finishing, or getting stuck. It gets visibly annoyed if you insult it, celebrates when you praise it, and falls asleep (`Zzz`) when your model hits its quota, then wakes up when you switch models.
 
 ![Atom Lab skin showcase](https://raw.githubusercontent.com/Arnav8452/atom/main/assets/readme_showcase.gif)
 
-This plugin installs Atom's **hooks**: the part that tells Atom what the agent is doing.
-To **see** Atom, do the one-time step for where you use Antigravity:
+This Marketplace plugin installs Atom's **hooks** (`hooks.json` + `atom_hook.py`) and bundles the CLI status line (`atom_status.py` + `atom_cli_setup.py`).
 
-## In the Antigravity CLI (`agy`)
+## Activate in the Antigravity CLI (`agy`)
 
-Atom lives in the CLI's status line, under the prompt.
+Atom lives in the CLI's status line, right under the prompt. After installing the plugin, run the one-time setup script:
 
 ```bash
 python3 ~/.gemini/config/plugins/atom/atom_cli_setup.py
 ```
 
-Restart `agy`. Atom shows as a one-line bar. To switch to the big pixel Atom, type `!` on its own
-(shell mode), then `atom-toggle`. Run it again to switch back.
+On Windows: `py -3 %USERPROFILE%\.gemini\config\plugins\atom\atom_cli_setup.py`
 
-Atom never replaces a status line you set up yourself. To remove it:
-`python3 ~/.gemini/config/plugins/atom/atom_cli_setup.py --uninstall`.
+Restart `agy`. Atom shows as a one-line bar by default. To switch to the big pixel Atom, type `!` on its own (`agy` shell mode), then `atom-toggle` and Enter. Run `atom-toggle` again to switch back.
 
-## In the Antigravity app
-
-Atom stands on the prompt bar, above the text box. Fully quit Antigravity first (on Windows and
-Linux check the system tray; on macOS press `Cmd+Q`), then start it through Atom's launcher:
+Atom never replaces a status line you set up yourself without `--force`. To remove it:
 
 ```bash
-python3 ~/.gemini/config/plugins/atom/atom_launch.py
+python3 ~/.gemini/config/plugins/atom/atom_cli_setup.py --uninstall
 ```
 
-On Windows: `py -3 %USERPROFILE%\.gemini\config\plugins\atom\atom_launch.py`
+## Desktop app
 
-To get a permanent "Antigravity (Atom)" launcher instead of typing that each time, run the installer
-(it keeps this Marketplace install and only adds the launcher):
-
-- Linux and macOS: `curl -fsSL https://raw.githubusercontent.com/Arnav8452/atom/main/install.sh | bash`
-- Windows (PowerShell): `irm https://raw.githubusercontent.com/Arnav8452/atom/main/install.ps1 | iex`
-
-In the app: **click** Atom to make it dance, **right-click** to open Atom Lab and pick a skin
-(Atom V2, Cozy Chibi, base qt., Nobility Outfits), **Alt + click** to move it to the other side.
+The Antigravity desktop app does not currently expose an official prompt-bar UI extension point, so this Marketplace plugin only covers the officially supported hooks and CLI `statusLine` integration. An optional standalone desktop prompt-bar overlay is maintained separately in the [GitHub repository](https://github.com/Arnav8452/atom) and is not part of this Marketplace plugin.
 
 ## Requirements
 
-- Python 3.8 or newer as `python3` (Windows: the `py` launcher). Nothing else: no pip packages.
-- Linux, macOS or Windows.
+- Python 3.8 or newer as `python3` (Windows: the `py` launcher). Nothing else: zero pip dependencies.
+- Linux, macOS, or Windows.
 
-## Privacy
+## Privacy & Terms of Service
 
-Atom is fully local. It makes no network calls and has no telemetry. It never stores or prints your
-prompts, files, paths or account details. It keeps only small state files (current state, mood,
-quota status) in `~/.antigravity-atom`. The hooks never block or change a tool call: they write
-nothing to the agent and always exit cleanly, even on error.
+*Unofficial community project, not affiliated with or endorsed by Google.*
 
-The app version starts Antigravity with a local-only debugging pipe (no network port on Linux and
-macOS) to draw Atom on the prompt bar. It attaches only to Antigravity's own local pages.
+- **Officially supported extension points only:** This Marketplace plugin and CLI status line use only documented Antigravity interfaces—[plugin lifecycle hooks](https://antigravity.google/docs/plugins/), the [CLI custom `statusLine` setting](https://antigravity.google/docs/cli/statusline/), and `agy`'s user-triggered `!` shell mode—as permitted under Section 6 of the [Google Antigravity Additional Terms of Service](https://antigravity.google/terms).
+- **Zero network / zero runtime modification:** Atom never wraps, patches, proxies, or modifies Antigravity's runtime, never reads or transmits OAuth tokens or credentials, and makes zero network calls.
+- **No prompt or account storage:** Atom never stores or prints your `email`, conversation title, file paths, or prompts. It keeps only small local state files (current state, mood, view, and quota status) under `~/.antigravity-atom`. Hooks always fail open (`PreToolUse` writes empty stdout and exits `0`).
+- **Marketplace terms:** Use of the Antigravity Marketplace is governed by the [Google Antigravity Additional Terms of Service](https://antigravity.google/terms) (including Section 9 for enterprise accounts).
 
 ## More
 
-Full docs, every state, skins and troubleshooting: https://github.com/Arnav8452/atom
-CLI guide: https://github.com/Arnav8452/atom/blob/main/CLI.md
+- Full docs, skins, and CLI guide: https://github.com/Arnav8452/atom/blob/main/CLI.md
+- Repository & issue tracker: https://github.com/Arnav8452/atom
 
-Open source under the MIT license. Built by Arnav8452 with contributors from
-[r/google_antigravity](https://www.reddit.com/r/google_antigravity/).
+Open source under the MIT license. Built by Arnav8452 with contributors from [r/google_antigravity](https://www.reddit.com/r/google_antigravity/).

@@ -3,7 +3,7 @@
   "name": "atom",
   "displayName": "Atom",
   "version": "1.2.1",
-  "description": "A pixel mascot for Antigravity's prompt bar and CLI status line that reacts to your agent's work, moods, and per-model quota limits.",
+  "description": "A pixel mascot for Antigravity CLI's status line (powered by plugin lifecycle hooks) that reacts to your agent's work, moods, and per-model quota limits.",
   "logo": "assets/logo.png",
   "author": {
     "name": "Arnav8452",

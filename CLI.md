@@ -264,7 +264,9 @@ instead.
 
 ## Terms of Service and privacy
 
-The CLI version uses only features Antigravity documents for this purpose:
+*Atom is an unofficial community project and is not affiliated with or endorsed by Google.*
+
+The CLI version uses only features Antigravity documents for this purpose, which are explicitly permitted under Section 6 of the [Google Antigravity Additional Terms of Service](https://antigravity.google/terms) (unmodified Antigravity harness configured through supported hooks, plugins, and CLI interfaces):
 
 | Piece | Documented feature |
 |---|---|
@@ -272,7 +274,7 @@ The CLI version uses only features Antigravity documents for this purpose:
 | `atom_status.py` | [CLI custom status line](https://antigravity.google/docs/cli/statusline/) |
 | `atom-toggle` | `agy`'s own `!` shell mode, typed by you |
 
-It never wraps, launches, patches or injects into `agy`, and never talks to the network.
+It never wraps, launches, patches or injects into `agy`, never reads or transmits OAuth tokens or credentials, and never talks to the network.
 The status line JSON includes your account email; Atom never stores or prints it, nor
 your conversation title, paths or prompts. The tests check this.
 (The desktop overlay, `atom_launch.py`, works differently and isn't used by the CLI.)

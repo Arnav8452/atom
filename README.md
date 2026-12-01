@@ -89,7 +89,7 @@ Install https://github.com/Arnav8452/atom for my OS and verify setup.
 > [!TIP]
 > Make sure Antigravity is **fully quit** before launching the Atom shortcut - on **Windows/Linux** check the system tray, and on **macOS** press `Cmd+Q` (or Quit from the Dock) instead of just closing the window.
 
-- **Linux:** Plugin `~/.gemini/config/plugins/atom` · Launcher `~/.local/share/applications/antigravity.desktop`
+- **Linux:** Plugin `~/.gemini/config/plugins/atom` · Launcher `~/.local/share/applications/antigravity-atom.desktop` (`Antigravity (Atom)`; pass `--replace-launcher` to `./install.sh` if you want to override `antigravity.desktop`)
   - Command: `curl -fsSL https://raw.githubusercontent.com/Arnav8452/atom/main/install.sh | bash`
 - **macOS:** Plugin `~/.gemini/config/plugins/atom` · Launcher `~/Applications/Antigravity (Atom).app`
   - Command: `curl -fsSL https://raw.githubusercontent.com/Arnav8452/atom/main/install.sh | bash`
@@ -429,6 +429,13 @@ y≈222, so every state lines up. If a haze shows around the sprite, raise
 - **CLI status line:** `atom_status.py` reads the CLI's status line JSON but never stores or prints its `email`, conversation title, paths or prompts; it writes only the current view and reaction under `~/.antigravity-atom/cli`.
 - **Isolated hooks:** `atom_hook.py` runs under `python3 -S -I` with empty stdout on `PreToolUse` so Antigravity's own permission controls remain untouched.
 - See [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately via GitHub Security Advisories.
+
+### Terms of Service & Affiliation
+
+*Atom is an unofficial, open-source community project (MIT licensed) and is not affiliated with or endorsed by Google.*
+
+- **Plugin hooks & CLI (`agy`):** Uses only officially documented Antigravity extension points (plugin lifecycle hooks, the CLI custom `statusLine`, and `!` shell mode), which are explicitly permitted under Section 6 of the [Google Antigravity Additional Terms of Service](https://antigravity.google/terms).
+- **Desktop prompt-bar overlay (`atom_launch.py`):** Because desktop Antigravity does not currently expose a prompt-bar UI extension point, the optional standalone desktop launcher starts the unmodified Antigravity binary with Chromium's local `--remote-debugging-pipe` to render a read-only visual Shadow DOM overlay (and reads local `.system_generated` swarm metadata read-only). It never patches Antigravity binaries on disk, never accesses OAuth tokens or credentials, never proxies models or intercepts API traffic, and makes zero network calls. Note that runtime UI injection is an unofficial mechanism outside Section 6's listed supported interfaces; if you want strictly documented extension points only, use the [CLI / Marketplace plugin workflow](CLI.md) without `atom_launch.py`.
 
 ## Community & Credits
 
