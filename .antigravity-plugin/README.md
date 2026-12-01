@@ -26,7 +26,7 @@ python3 ~/.gemini/config/plugins/atom/atom_cli_setup.py --uninstall
 
 ## Desktop app
 
-The Antigravity desktop app does not currently expose an official prompt-bar UI extension point, so this Marketplace plugin only covers the officially supported hooks and CLI `statusLine` integration. An optional standalone desktop prompt-bar overlay is maintained separately in the [GitHub repository](https://github.com/Arnav8452/atom) and is not part of this Marketplace plugin.
+The Antigravity desktop app does not currently expose an official prompt-bar UI extension point, so this Marketplace plugin only covers the officially supported hooks and CLI `statusLine` integration. The plugin folder also contains the files for Atom's optional, unofficial desktop prompt-bar overlay, but the plugin and its hooks never start it: it runs only if you launch it yourself. See the [GitHub repository](https://github.com/Arnav8452/atom) for how it works and its Terms of Service notes.
 
 ## Requirements
 
