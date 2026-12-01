@@ -216,10 +216,13 @@ def update_model_limits(
     limited: bool | None,
     now: float,
     ttl: float = LIMIT_TTL_SEC,
+    *,
+    track_active: bool = True,
+    from_hook: bool = False,
 ) -> dict:
     lock = _acquire_limits_lock(home)
     try:
-        return _update_model_limits(home, model, limited, now, ttl)
+        return _update_model_limits(home, model, limited, now, ttl, track_active=track_active, from_hook=from_hook)
     finally:
         if lock:
             try:
@@ -228,7 +231,16 @@ def update_model_limits(
                 pass
 
 
-def _update_model_limits(home: str, model: str, limited: bool | None, now: float, ttl: float) -> dict:
+def _update_model_limits(
+    home: str,
+    model: str,
+    limited: bool | None,
+    now: float,
+    ttl: float,
+    *,
+    track_active: bool = True,
+    from_hook: bool = False,
+) -> dict:
     limits_path = os.path.join(home, "limits.json")
     raw: dict = {}
     if os.path.isfile(limits_path):
@@ -265,12 +277,24 @@ def _update_model_limits(home: str, model: str, limited: bool | None, now: float
         elif limited is False:
             models.pop(key, None)
 
+    update_active = track_active and bool(clean_model)
+    if update_active:
+        active_model = clean_model
+        active_key = key
+        next_from_hook = from_hook
+    else:
+        active_model = str(raw.get("activeModel") or "")
+        active_key = str(raw.get("activeKey") or "")
+        next_from_hook = bool(raw.get("fromHook"))
+
     data: dict[str, object] = {
         "models": models,
-        "activeModel": clean_model or str(raw.get("activeModel") or ""),
-        "activeKey": key or str(raw.get("activeKey") or ""),
+        "activeModel": active_model,
+        "activeKey": active_key,
         "ts": now,
     }
+    if next_from_hook:
+        data["fromHook"] = True
     write_json(limits_path, data)
     return data
 
@@ -535,13 +559,14 @@ def handle(payload: dict) -> None:
         conv_data["errTs"] = err_ts
     write_json(conv_path, conv_data)
 
+    is_main = not bool(parent_id)
     if event == "Stop":
         if is_quota_error(term, err):
             ttl = WEEKLY_LIMIT_TTL_SEC if WEEKLY_LIMIT_RE.search(err_text) else LIMIT_TTL_SEC
-            update_model_limits(HOME, model or "default", True, now, ttl=ttl)
+            update_model_limits(HOME, model or "default", True, now, ttl=ttl, track_active=is_main, from_hook=True)
         else:
             if model and not err and term != "ERROR":
-                update_model_limits(HOME, model, False, now)
+                update_model_limits(HOME, model, False, now, track_active=is_main, from_hook=True)
             if term == "ERROR" or err:
                 write_json(emotion_path, {"emotion": "error", "ts": now})
             elif term == "USER_CANCELED":
@@ -553,15 +578,15 @@ def handle(payload: dict) -> None:
     elif event == "PostToolUse" and err:
         if is_quota_error("", err, tool=True):
             ttl = WEEKLY_LIMIT_TTL_SEC if WEEKLY_LIMIT_RE.search(err_text) else LIMIT_TTL_SEC
-            update_model_limits(HOME, model or "default", True, now, ttl=ttl)
+            update_model_limits(HOME, model or "default", True, now, ttl=ttl, track_active=is_main, from_hook=True)
         else:
             write_json(emotion_path, {"emotion": "error", "ts": now})
     elif event in ("PreToolUse", "PostToolUse", "PostInvocation"):
         if model:
-            update_model_limits(HOME, model, False, now)
+            update_model_limits(HOME, model, False, now, track_active=is_main, from_hook=True)
     elif event in ("SessionStart", "PreInvocation"):
-        if model:
-            update_model_limits(HOME, model, None, now)
+        if model and is_main:
+            update_model_limits(HOME, model, None, now, track_active=True, from_hook=True)
 
     notify_launcher()
 

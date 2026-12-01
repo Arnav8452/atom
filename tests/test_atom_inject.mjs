@@ -1627,7 +1627,19 @@ test("detects Carbon/Neon/Hydrogen/Orchestrator uiModel and swaps wardrobe via _
   await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
   await h.advance(20);
 
-  // Attach a model-picker BUTTON matching MF_RE without needing "model" in data-testid
+  // Attach a model-picker BUTTON matching MF_RE without needing "model" in data-testid,
+  // preceded by >80 SVG/chip nodes and an unrelated "Model effort: Medium" button.
+  for (let i = 0; i < 45; i++) {
+    const svg = h.createEl("svg");
+    svg.appendChild(h.createEl("path"));
+    svg.appendChild(h.createEl("circle"));
+    h.boxes[0]._bar.appendChild(svg);
+  }
+  const effortBtn = h.createEl("BUTTON");
+  effortBtn.setAttribute("aria-label", "Model effort");
+  effortBtn.textContent = "Medium";
+  h.boxes[0]._bar.appendChild(effortBtn);
+
   const picker = h.createEl("BUTTON");
   picker.textContent = "Orchestrator";
   h.boxes[0]._bar.appendChild(picker);

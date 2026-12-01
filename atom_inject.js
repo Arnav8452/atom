@@ -417,9 +417,9 @@
     };
     if (box) {
       const q = [box];
-      for (let i = 0; i < q.length && i < 80; i++) {
+      for (let i = 0; i < q.length && i < 200; i++) {
         const el = q[i];
-        if (!el || isEd(el)) continue;
+        if (!el || isEd(el) || /^svg$/i.test(el.tagName)) continue;
         for (const c of el.children || []) q.push(c);
         if (el === box) continue;
         const tid = attr(el, "data-testid"), aria = attr(el, "aria-label"), role = attr(el, "role"), t = txt(el);
@@ -430,7 +430,7 @@
         if (!fb && (/^(?:BUTTON|SELECT)$/.test(el.tagName) || role === "button" || role === "combobox") && t && t.length <= 48 && MF_RE.test(t) && !DQ_RE.test(t)) fb = t;
         chkQ(el);
       }
-      nextUi = nextUi || fb;
+      nextUi = (nextUi && MF_RE.test(nextUi) ? nextUi : fb) || nextUi;
       // Siblings holding rendered prose (p/li/pre) are chat, not a quota banner.
       if (!qt) for (const el of box.parentElement?.children || []) if (el !== box && !el.querySelector?.("p,li,pre")) chkQ(el);
     }

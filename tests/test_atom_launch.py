@@ -923,6 +923,92 @@ class PreviewToolsTests(unittest.TestCase):
             self.assertTrue(any('__resetSkin("v2-wardrobe")' in e for e in evals3))
             self.assertTrue(any('__loadState("v2-wardrobe","idle",' in e and b64["orchestrator"] in e for e in evals3))
 
+    def test_wardrobe_ui_orchestrator_survives_hook_model_hops_and_empty_probes(self) -> None:
+        import base64
+        with tempfile.TemporaryDirectory() as tmp:
+            assets = Path(tmp) / "assets"
+            wdir = assets / "v2-wardrobe"
+            variants = ["carbon", "neon", "hydrogen", "orchestrator"]
+            raw_bytes = {}
+            for v in variants:
+                vdir = wdir if v == "carbon" else (wdir / "variants" / v)
+                vdir.mkdir(parents=True)
+                payload = f"webp-{v}".encode()
+                raw_bytes[v] = payload
+                for st in ("idle", "listening"):
+                    (vdir / f"{st}.json").write_text(json.dumps({"w": 150, "h": 120, "cols": 1, "durations": [80], "loop": [0, 0]}))
+                    (vdir / f"{st}.webp").write_bytes(payload)
+            b64 = {v: base64.b64encode(p).decode() for v, p in raw_bytes.items()}
+            (wdir / "skin.json").write_text(json.dumps({
+                "name": "Nobility Outfits",
+                "tagline": "Model-reactive rank attire",
+                "accent": "#fbbf24",
+                "defaultVariant": "carbon",
+                "variants": variants,
+            }))
+
+            cdp = FakeCdp()
+            home = Path(tmp) / "home"
+            (home / "convs").mkdir(parents=True)
+            sr = atom_launch.StateReader(home)
+            atom = atom_launch.Atom(cdp, state=sr, assets_dir=assets)
+            atom.sessions["t1"] = "s1"
+
+            # 1. Initial probe already includes uiModel and loads "orchestrator" on first sync (no "carbon" flash)
+            atom.probe_session("s1")
+            p1 = cdp.sent[0][3]
+            self.assertIn("uiModel", cdp.sent[0][1]["expression"])
+            cdp.sent.clear()
+            atom.handle({"id": p1, "result": {"result": {"value": {"n": "v2-wardrobe", "m": "Orchestrator", "f": True}}}})
+            self.assertEqual(atom.session_ui_model["s1"], "Orchestrator")
+            self.assertEqual(atom.session_variant["s1"], "orchestrator")
+            evals1 = [p["expression"] for _, p, _, _ in cdp.sent]
+            self.assertTrue(any('__loadState("v2-wardrobe","idle",' in e and b64["orchestrator"] in e for e in evals1))
+            self.assertFalse(any(b64["carbon"] in e for e in evals1))
+
+            # 2. Backend planner/executor hook hops (fromHook=True) must NOT override UI "Orchestrator"
+            for model_name in ("gemini-4-carbon-medium", "gemini-3.8-flash"):
+                cdp.sent.clear()
+                (home / "limits.json").write_text(json.dumps({
+                    "activeModel": model_name,
+                    "activeKey": model_name,
+                    "fromHook": True,
+                    "models": {},
+                }))
+                atom.poll(force=True)
+                self.assertEqual(atom.session_variant["s1"], "orchestrator")
+                self.assertFalse(any('__resetSkin("v2-wardrobe")' in p["expression"] for _, p, _, _ in cdp.sent))
+
+            # 3. Transient empty uiModel probe must NOT wipe out known "Orchestrator"
+            atom.last_resync["s1"] = time.monotonic() - (atom_launch.RESYNC_SEC + 1.0)
+            cdp.sent.clear()
+            atom.poll(force=True)
+            p2 = cdp.sent[0][3]
+            cdp.sent.clear()
+            atom.handle({"id": p2, "result": {"result": {"value": {"n": None, "m": "", "f": False}}}})
+            self.assertEqual(atom.session_ui_model["s1"], "Orchestrator")
+            self.assertEqual(atom.session_variant["s1"], "orchestrator")
+
+            # 4. Manual trigger_state.set_model (fromHook absent) still switches immediately
+            cdp.sent.clear()
+            (home / "limits.json").write_text(json.dumps({
+                "activeModel": "hydrogen",
+                "activeKey": "hydrogen",
+                "models": {},
+            }))
+            atom.poll(force=True)
+            self.assertEqual(atom.session_variant["s1"], "hydrogen")
+
+            # 5. Explicit UI picker change switches immediately
+            atom.last_resync["s1"] = time.monotonic() - (atom_launch.RESYNC_SEC + 1.0)
+            cdp.sent.clear()
+            atom.poll(force=True)
+            p3 = cdp.sent[0][3]
+            cdp.sent.clear()
+            atom.handle({"id": p3, "result": {"result": {"value": {"n": None, "m": "Carbon", "f": False}}}})
+            self.assertEqual(atom.session_ui_model["s1"], "Carbon")
+            self.assertEqual(atom.session_variant["s1"], "carbon")
+
     def test_trigger_state_supports_mood_flag_and_gallery_exists(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             orig_home = atom_hook.HOME

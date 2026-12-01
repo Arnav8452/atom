@@ -800,6 +800,9 @@ class StateReader:
             "limitedModels": limited_models,
         }
 
+    def active_model_from_hook(self, force: bool = False) -> bool:
+        return bool(self._read_limits(time.time(), force=force).get("fromHook"))
+
     def snapshot(self, force: bool = False) -> tuple[str, str | None, tuple[str, float] | None]:
         """Read emotion.json at most once and return (base_state, mood, reaction)."""
         now = time.time()
@@ -1655,6 +1658,7 @@ class Atom:
         self.skin_variants: dict[str, tuple[list[str], str | None]] = {
             n: load_skin_variants(n, assets_dir) for n in self.skin_names
         }
+        self.any_variants = any(self.has_variants(n) for n in self.skin_names)
         self.skin_cache: dict[str, dict] = {}
         self.state_cache: dict[tuple[str, str | None, str], dict | None] = {}
         self.state = state or StateReader()
@@ -1689,6 +1693,7 @@ class Atom:
             int, tuple[tuple[str, str, str | None, str | None, bool], ...], tuple[str, ...]
         ] = (0, (), ())
         self.last_hook_model: str = ""
+        self.last_hook_model_sig: tuple[str, bool] = ("", False)
         self.last_preload = 0.0
 
     def has_variants(self, name: str) -> bool:
@@ -1859,8 +1864,7 @@ class Atom:
         if session in self.probing_sessions or session not in self.sessions.values():
             return
         self.probing_sessions.add(session)
-        cur_skin = self.session_skin.get(session, "")
-        watch_model = (session in self.ready_sessions) and self.has_variants(cur_skin)
+        watch_model = self.any_variants
 
         def on_probe(result: dict) -> None:
             self.probing_sessions.discard(session)
@@ -1888,7 +1892,7 @@ class Atom:
                 self._reset_session_view(session)
 
             ui_changed = False
-            if watch_model and ui_model != self.session_ui_model.get(session, ""):
+            if watch_model and ui_model and ui_model != self.session_ui_model.get(session, ""):
                 self.session_ui_model[session] = ui_model
                 ui_changed = True
 
@@ -1943,6 +1947,7 @@ class Atom:
                 self.sent_limit = (bool(lim["activeLimited"]), lim["activeModel"], tuple(lim["limitedModels"]))
                 if lim.get("activeModel"):
                     self.last_hook_model = str(lim["activeModel"]).strip()
+                    self.last_hook_model_sig = (self.last_hook_model, self.state.active_model_from_hook())
                 self.ready_sessions.add(session)
                 self.last_resync[session] = 0.0 if (self.has_variants(val) and session not in self.session_ui_model) else now_mono
                 swarm = self.state.swarm_info()
@@ -1974,7 +1979,7 @@ class Atom:
                 self.last_resync[session] = now_mono
 
         expr = (
-            "window.__atom?{n:__atom.needSkin(),m:__atom.state.uiModel||'',f:!__atom.__p&&(__atom.__p=1)}:false"
+            "window.__atom?{n:__atom.needSkin(),m:(__atom.checkLimit&&__atom.checkLimit(),__atom.state.uiModel||''),f:!__atom.__p&&(__atom.__p=1)}:false"
             if watch_model
             else "window.__atom?{n:__atom.needSkin(),f:!__atom.__p&&(__atom.__p=1)}:false"
         )
@@ -2134,11 +2139,15 @@ class Atom:
             changed = True
         lim = self.state.limit_info(force=force)
         hook_model = str(lim.get("activeModel") or "").strip()
-        if hook_model and hook_model != self.last_hook_model:
+        from_hook = self.state.active_model_from_hook(force=force)
+        if hook_model and (hook_model, from_hook) != self.last_hook_model_sig:
+            self.last_hook_model_sig = (hook_model, from_hook)
             self.last_hook_model = hook_model
             for session in list(self.ready_sessions):
                 skin = self.session_skin.get(session, "")
                 if self.has_variants(skin):
+                    if self.session_ui_model.get(session) and from_hook:
+                        continue
                     target_var = self._resolve_variant(skin, hook_model)
                     if target_var != self.session_variant.get(session):
                         self._switch_session_variant(session, skin, target_var)

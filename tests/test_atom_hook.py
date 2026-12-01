@@ -5,6 +5,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -693,6 +694,53 @@ class HookLifecycleTests(unittest.TestCase):
             "toolCall": {"name": "manage_subagents", "args": {"Action": "kill_all"}},
         })
         self.assertNotIn("delegatedTs", json.loads(p_path.read_text()))
+
+    def test_child_subagent_does_not_overwrite_active_model_and_from_hook_tracks_source(self) -> None:
+        lim_path = Path(self.tmp.name) / "limits.json"
+        # Main conversation sets activeModel and tags fromHook=True
+        self._run_main({
+            "hookEventName": "PreInvocation",
+            "conversationId": "main-conv",
+            "modelName": "gemini-4-carbon-medium",
+        })
+        lim = json.loads(lim_path.read_text())
+        self.assertEqual(lim["activeModel"], "gemini-4-carbon-medium")
+        self.assertTrue(lim.get("fromHook"))
+
+        # Child subagent (parentConversationId set) must not clobber activeModel, even on PreToolUse/Stop
+        self._run_main({
+            "hookEventName": "PreInvocation",
+            "conversationId": "sub-conv",
+            "parentConversationId": "main-conv",
+            "modelName": "gemini-3.8-flash",
+        })
+        self._run_main({
+            "hookEventName": "PreToolUse",
+            "conversationId": "sub-conv",
+            "modelName": "gemini-3.8-flash",
+            "toolCall": {"name": "read_file", "args": {"Path": "README.md"}},
+        })
+        lim2 = json.loads(lim_path.read_text())
+        self.assertEqual(lim2["activeModel"], "gemini-4-carbon-medium")
+        self.assertTrue(lim2.get("fromHook"))
+
+        # Child hitting a quota limit records the child model's limit without overwriting activeModel
+        self._run_main({
+            "hookEventName": "Stop",
+            "conversationId": "sub-conv",
+            "modelName": "gemini-3.8-flash",
+            "error": "You have reached the quota limit for this model.",
+        })
+        lim3 = json.loads(lim_path.read_text())
+        self.assertEqual(lim3["activeModel"], "gemini-4-carbon-medium")
+        self.assertIn("gemini-3-8-flash", lim3["models"])
+        self.assertTrue(lim3.get("fromHook"))
+
+        # Manual override via update_model_limits (from_hook=False) clears fromHook
+        atom_hook.update_model_limits(self.tmp.name, "Orchestrator", None, time.time() + 10.0)
+        lim4 = json.loads(lim_path.read_text())
+        self.assertEqual(lim4["activeModel"], "Orchestrator")
+        self.assertNotIn("fromHook", lim4)
 
 
 if __name__ == "__main__":
