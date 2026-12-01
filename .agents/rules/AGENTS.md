@@ -14,7 +14,7 @@ This repository ships **Atom**, an open-source, stdlib-only prompt-bar mascot fo
 - **Windows (PowerShell):** `irm https://raw.githubusercontent.com/Arnav8452/atom/main/install.ps1 | iex`
 - **Verify installation:** check `~/.gemini/config/plugins/atom/hooks.json` (Windows: `%USERPROFILE%\.gemini\config\plugins\atom\hooks.json`) and run `python3 -m unittest discover -s tests -v`.
 - **Antigravity CLI (`agy`):** `agy plugin install https://github.com/Arnav8452/atom`, then `python3 ~/.gemini/config/plugins/atom/atom_cli_setup.py`, then restart `agy`. If desktop Atom is installed, only the second command is needed. Switching views: the user types `!` alone (shell mode), then `atom-toggle`. See `CLI.md`.
-- **Activate:** quit Antigravity completely and reopen it via the installed launcher (`antigravity-atom.desktop`, `~/Applications/Antigravity (Atom).app`, Start Menu/Desktop shortcut, or `python3 atom_launch.py`).
+- **Activate:** quit Antigravity completely and reopen it via the installed launcher (`antigravity.desktop`, `~/Applications/Antigravity (Atom).app`, Start Menu/Desktop shortcut, or `python3 atom_launch.py`).
 
 ## Architecture
 

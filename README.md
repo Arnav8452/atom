@@ -89,7 +89,7 @@ Install https://github.com/Arnav8452/atom for my OS and verify setup.
 > [!TIP]
 > Make sure Antigravity is **fully quit** before launching the Atom shortcut - on **Windows/Linux** check the system tray, and on **macOS** press `Cmd+Q` (or Quit from the Dock) instead of just closing the window.
 
-- **Linux:** Plugin `~/.gemini/config/plugins/atom` · Launcher `~/.local/share/applications/antigravity-atom.desktop` (`Antigravity (Atom)`; pass `--replace-launcher` to `./install.sh` if you want to override `antigravity.desktop`)
+- **Linux:** Plugin `~/.gemini/config/plugins/atom` · Launcher `~/.local/share/applications/antigravity.desktop` (pass `--separate-launcher` to `./install.sh` to add a separate `Antigravity (Atom)` entry instead)
   - Command: `curl -fsSL https://raw.githubusercontent.com/Arnav8452/atom/main/install.sh | bash`
 - **macOS:** Plugin `~/.gemini/config/plugins/atom` · Launcher `~/Applications/Antigravity (Atom).app`
   - Command: `curl -fsSL https://raw.githubusercontent.com/Arnav8452/atom/main/install.sh | bash`

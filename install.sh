@@ -1,23 +1,27 @@
 #!/usr/bin/env bash
 # Install or update Atom for the Antigravity app (Linux; macOS see README).
 #
-#   ./install.sh                    from a checkout (adds Antigravity (Atom) launcher)
-#   ./install.sh --replace-launcher Linux: replace ~/.local/share/applications/antigravity.desktop
+#   ./install.sh                     from a checkout
+#   ./install.sh --separate-launcher Linux: add "Antigravity (Atom)" instead of
+#                                    taking over your "Antigravity" menu entry
 #   ./install.sh --uninstall
 #   curl -fsSL https://raw.githubusercontent.com/Arnav8452/atom/main/install.sh | bash
 #
 # 1. Links this folder into ~/.gemini/config/plugins/atom, so the app runs
 #    atom_hook.py on agent events (thinking / typing / idle / reactions).
-# 2. Puts an "Antigravity (Atom)" launcher entry in ~/.local/share/applications
-#    that starts the app through atom_launch.py, which draws Atom on the prompt bar.
+# 2. Linux: puts your own "Antigravity" menu entry in ~/.local/share/applications
+#    (it takes precedence over the system one, which stays untouched) that starts
+#    the app through atom_launch.py, which draws Atom on the prompt bar. With
+#    --separate-launcher, or if that entry is already someone else's, it adds a
+#    separate "Antigravity (Atom)" entry instead.
 # Everything is stdlib Python; nothing else in your Antigravity setup changes.
 set -euo pipefail
 
 PLUGINS_DIR="${ANTIGRAVITY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}"
 LINK="$PLUGINS_DIR/atom"
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-DESKTOP="$APPS_DIR/antigravity-atom.desktop"
-LEGACY_DESKTOP="$APPS_DIR/antigravity.desktop"
+MAIN_DESKTOP="$APPS_DIR/antigravity.desktop"       # takes over "Antigravity" for this user
+SEPARATE_DESKTOP="$APPS_DIR/antigravity-atom.desktop"
 MARK="X-Atom-Mascot=true"
 
 say() { printf '[atom] %s\n' "$*"; }
@@ -31,13 +35,14 @@ warn() {
 refresh_desktop_db() { command -v update-desktop-database >/dev/null && update-desktop-database -q "$APPS_DIR" || true; }
 
 UNINSTALL=0
-REPLACE_LAUNCHER=0
+SEPARATE_LAUNCHER=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --uninstall) UNINSTALL=1 ;;
-    --replace-launcher) REPLACE_LAUNCHER=1 ;;
+    --separate-launcher) SEPARATE_LAUNCHER=1 ;;
+    --replace-launcher) SEPARATE_LAUNCHER=0 ;;  # 1.2.2's opt-in; the default again
     -h|--help)
-      say "usage: $0 [--replace-launcher] [--uninstall]"
+      say "usage: $0 [--separate-launcher] [--uninstall]"
       exit 0
       ;;
     *)
@@ -51,7 +56,7 @@ done
 if [ "$UNINSTALL" -eq 1 ]; then
   if [ -L "$LINK" ]; then rm "$LINK"; say "removed $LINK"; fi
   REMOVED_DESKTOP=0
-  for d in "$DESKTOP" "$LEGACY_DESKTOP"; do
+  for d in "$MAIN_DESKTOP" "$SEPARATE_DESKTOP"; do
     if [ -f "$d" ] && grep -q "$MARK" "$d"; then
       rm "$d"
       REMOVED_DESKTOP=1
@@ -125,24 +130,25 @@ write_desktop_entry() {
 }
 
 if [ "$(uname)" = "Linux" ]; then
-  if [ "$REPLACE_LAUNCHER" -eq 1 ]; then
-    if [ -f "$LEGACY_DESKTOP" ] && ! grep -q "$MARK" "$LEGACY_DESKTOP"; then
-      say "$LEGACY_DESKTOP exists and isn't ours; not touching it."
-      say "point its Exec= at: python3 \"$SRC/atom_launch.py\" %U"
-    else
-      write_desktop_entry "$LEGACY_DESKTOP" "Antigravity" "MimeType=x-scheme-handler/antigravity;"
-      if [ -f "$DESKTOP" ] && grep -q "$MARK" "$DESKTOP"; then rm "$DESKTOP"; fi
-      refresh_desktop_db
-      say "launcher: $LEGACY_DESKTOP"
-    fi
-  else
-    write_desktop_entry "$DESKTOP" "Antigravity (Atom)" ""
-    if [ -f "$LEGACY_DESKTOP" ] && grep -q "$MARK" "$LEGACY_DESKTOP"; then
-      rm "$LEGACY_DESKTOP"
-      say "removed legacy launcher: $LEGACY_DESKTOP"
+  if [ "$SEPARATE_LAUNCHER" -eq 0 ] && [ -f "$MAIN_DESKTOP" ] && ! grep -q "$MARK" "$MAIN_DESKTOP"; then
+    say "$MAIN_DESKTOP exists and isn't ours; not touching it."
+    say "adding a separate \"Antigravity (Atom)\" entry instead."
+    SEPARATE_LAUNCHER=1
+  fi
+  if [ "$SEPARATE_LAUNCHER" -eq 1 ]; then
+    write_desktop_entry "$SEPARATE_DESKTOP" "Antigravity (Atom)" ""
+    if [ -f "$MAIN_DESKTOP" ] && grep -q "$MARK" "$MAIN_DESKTOP"; then
+      rm "$MAIN_DESKTOP"
+      say "removed $MAIN_DESKTOP (Antigravity's own entry is back)"
     fi
     refresh_desktop_db
-    say "launcher: $DESKTOP"
+    say "launcher: \"Antigravity (Atom)\" ($SEPARATE_DESKTOP)"
+  else
+    write_desktop_entry "$MAIN_DESKTOP" "Antigravity" "MimeType=x-scheme-handler/antigravity;"
+    if [ -f "$SEPARATE_DESKTOP" ] && grep -q "$MARK" "$SEPARATE_DESKTOP"; then rm "$SEPARATE_DESKTOP"; fi
+    refresh_desktop_db
+    say "launcher: \"Antigravity\" now opens with Atom ($MAIN_DESKTOP)"
+    say "want a separate \"Antigravity (Atom)\" entry instead? re-run with --separate-launcher"
   fi
 else
   MAC_APP="$HOME/Applications/Antigravity (Atom).app"

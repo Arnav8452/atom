@@ -1339,7 +1339,7 @@ class InstallerAndMarketplaceTests(unittest.TestCase):
         self.assertNotIn("Antigravity.app/Contents/Resources", script)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux desktop launcher tests")
-    def test_install_sh_linux_non_shadowing_replace_and_uninstall(self) -> None:
+    def test_install_sh_linux_default_separate_and_uninstall(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             home = Path(td)
             xdg_data = home / ".local" / "share"
@@ -1353,22 +1353,39 @@ class InstallerAndMarketplaceTests(unittest.TestCase):
                 "NO_COLOR": "1",
             }
             apps.mkdir(parents=True)
-            legacy = apps / "antigravity.desktop"
-            legacy.write_text("[Desktop Entry]\nName=Antigravity\nX-Atom-Mascot=true\n", encoding="utf-8")
+            main_desktop = apps / "antigravity.desktop"
+            sep_desktop = apps / "antigravity-atom.desktop"
+            sep_desktop.write_text("[Desktop Entry]\nName=Antigravity (Atom)\nX-Atom-Mascot=true\n", encoding="utf-8")
 
+            # 1. Default install takes over antigravity.desktop and cleans up 1.2.2's antigravity-atom.desktop.
             res = subprocess.run(["bash", str(ROOT / "install.sh")], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
-            atom_desktop = apps / "antigravity-atom.desktop"
-            self.assertTrue(atom_desktop.is_file())
-            self.assertFalse(legacy.exists())
-            content = atom_desktop.read_text(encoding="utf-8")
-            self.assertIn("Name=Antigravity (Atom)", content)
-            self.assertIn("X-Atom-Mascot=true", content)
+            self.assertTrue(main_desktop.is_file())
+            self.assertFalse(sep_desktop.exists())
+            content = main_desktop.read_text(encoding="utf-8")
+            self.assertIn("Name=Antigravity\n", content)
+            self.assertIn("(with Atom)", content)
             self.assertIn(f"Icon={ROOT / 'assets' / 'logo.png'}", content)
-            self.assertNotIn("MimeType=x-scheme-handler/antigravity;", content)
+            self.assertIn("MimeType=x-scheme-handler/antigravity;", content)
+            self.assertIn("X-Atom-Mascot=true", content)
             self.assertEqual((plugins / "atom").resolve(), ROOT.resolve())
 
-            # --replace-launcher switches to antigravity.desktop when free or ours.
+            # 2. --separate-launcher adds antigravity-atom.desktop and restores stock Antigravity.
+            res = subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--separate-launcher"],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue(sep_desktop.is_file())
+            self.assertFalse(main_desktop.exists())
+            sep_content = sep_desktop.read_text(encoding="utf-8")
+            self.assertIn("Name=Antigravity (Atom)\n", sep_content)
+            self.assertIn("X-Atom-Mascot=true", sep_content)
+            self.assertNotIn("MimeType=x-scheme-handler/antigravity;", sep_content)
+
+            # 3. --replace-launcher compatibility alias restores antigravity.desktop and removes antigravity-atom.desktop.
             res = subprocess.run(
                 ["bash", str(ROOT / "install.sh"), "--replace-launcher"],
                 env=env,
@@ -1376,26 +1393,23 @@ class InstallerAndMarketplaceTests(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertTrue(legacy.is_file())
-            self.assertFalse(atom_desktop.exists())
-            self.assertIn("Name=Antigravity\n", legacy.read_text(encoding="utf-8"))
+            self.assertTrue(main_desktop.is_file())
+            self.assertFalse(sep_desktop.exists())
 
-            # --uninstall removes Atom's launcher and plugin symlink.
+            # 4. --uninstall removes Atom's launcher and plugin symlink.
             res = subprocess.run(["bash", str(ROOT / "install.sh"), "--uninstall"], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertFalse(legacy.exists())
+            self.assertFalse(main_desktop.exists())
             self.assertFalse((plugins / "atom").exists())
 
-            # Foreign antigravity.desktop is never overwritten or removed.
-            legacy.write_text("[Desktop Entry]\nName=Antigravity\nExec=/opt/Antigravity/antigravity %U\n", encoding="utf-8")
-            res = subprocess.run(
-                ["bash", str(ROOT / "install.sh"), "--replace-launcher"],
-                env=env,
-                capture_output=True,
-                text=True,
-            )
+            # 5. Foreign antigravity.desktop is never overwritten; default falls back to antigravity-atom.desktop.
+            main_desktop.write_text("[Desktop Entry]\nName=Antigravity\nExec=/opt/Antigravity/antigravity %U\n", encoding="utf-8")
+            res = subprocess.run(["bash", str(ROOT / "install.sh")], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn("Exec=/opt/Antigravity/antigravity %U", legacy.read_text(encoding="utf-8"))
+            self.assertIn("Exec=/opt/Antigravity/antigravity %U", main_desktop.read_text(encoding="utf-8"))
+            self.assertTrue(sep_desktop.is_file())
+            self.assertIn("Name=Antigravity (Atom)\n", sep_desktop.read_text(encoding="utf-8"))
             res = subprocess.run(["bash", str(ROOT / "install.sh"), "--uninstall"], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertTrue(legacy.is_file())
+            self.assertTrue(main_desktop.is_file())
+            self.assertFalse(sep_desktop.exists())
