@@ -26,6 +26,16 @@
 
 </div>
 
+**New: Atom vs Clawd, the anime.** Two mascots, one fight, a lot of ink.
+[Watch it on YouTube](https://youtu.be/Hl_ehnupNNs). The next round is armed by the
+community: [nominate your MCP server or skill as a weapon](https://github.com/Arnav8452/atom/issues/new?title=Weapon%3A%20&labels=weapon&body=Project%20link%3A%0A%0AWhat%20it%20does%20as%20a%20weapon%20or%20power-up%3A%0A).
+
+<p align="center">
+  <a href="https://youtu.be/Hl_ehnupNNs"><img src="assets/film-poster-play.webp" alt="Watch Atom vs Clawd on YouTube: Clawd with glowing eyes faces Atom in a rainbow beanie" width="760"></a>
+  <br>
+  <sub>Unofficial fan parody. Not affiliated with or endorsed by Anthropic or Google.</sub>
+</p>
+
 **New: skins!** Right-click on Atom to open **Atom Lab** and explore the new skins :D
 (Atom V2, Cozy Chibi, base qt. and the Nobility Outfits). Want to make your own? See [MAKING_SKINS.md](MAKING_SKINS.md).
 
