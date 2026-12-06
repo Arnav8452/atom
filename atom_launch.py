@@ -102,6 +102,9 @@ PRUNE_AFTER_SEC = 24 * 3600
 MTIME_GUARD_SEC = 0.05
 FIRST_RUN_SKIN = "v2"  # skin shown until the user picks one (must match FIRST_SKIN in atom_inject.js)
 HUB_URL = re.compile(r"^https?://(127\.0\.0\.1|localhost):\d+/")
+# DevTools discovery is local-only: never route it through a configured
+# HTTP proxy (urllib honors HTTP_PROXY by default).
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 SWARM_DAEMON_RE = re.compile(r"^(?:monitor|narrator)(?:-\d+)?$", re.IGNORECASE)
 MENTION_RE = re.compile(r"@([a-z0-9][a-z0-9_-]{0,23})")
 _EDIT_TOOL_RE = re.compile(r"write_file|edit_file|replace_file_content|multi_replace|patch|delete", re.IGNORECASE)
@@ -2258,7 +2261,7 @@ def _discover_ws_url(port: int, app: subprocess.Popen, timeout: float = 15.0) ->
         if app.poll() is not None:
             return None
         try:
-            with urllib.request.urlopen(url, timeout=1.0) as resp:
+            with _NO_PROXY_OPENER.open(url, timeout=1.0) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 ws_url = data.get("webSocketDebuggerUrl")
                 if ws_url:
