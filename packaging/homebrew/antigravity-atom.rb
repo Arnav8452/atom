@@ -7,8 +7,8 @@ class AntigravityAtom < Formula
   depends_on "python@3.12"
 
   def install
-    libexec.install "atom_hook.py", "atom_launch.py", "atom_inject.js", "atom_lab.js", "atom_swarm.js", "hooks.json", "plugin.json", "install.sh", "assets"
-    chmod 0755, libexec/"atom_hook.py", libexec/"atom_launch.py", libexec/"install.sh"
+    libexec.install "atom_hook.py", "atom_launch.py", "atom_status.py", "atom_cli_setup.py", "atom_inject.js", "atom_lab.js", "atom_swarm.js", "hooks.json", "plugin.json", "install.sh", "assets"
+    chmod 0755, libexec/"atom_hook.py", libexec/"atom_launch.py", libexec/"atom_status.py", libexec/"atom_cli_setup.py", libexec/"install.sh"
     (bin/"antigravity-atom").write <<~EOS
       #!/usr/bin/env bash
       exec "#{Formula["python@3.12"].opt_bin}/python3" "#{libexec}/atom_launch.py" "$@"
@@ -25,6 +25,6 @@ class AntigravityAtom < Formula
   end
 
   test do
-    system "#{Formula["python@3.12"].opt_bin}/python3", "-m", "py_compile", "#{libexec}/atom_launch.py", "#{libexec}/atom_hook.py"
+    system "#{Formula["python@3.12"].opt_bin}/python3", "-m", "py_compile", "#{libexec}/atom_launch.py", "#{libexec}/atom_hook.py", "#{libexec}/atom_status.py", "#{libexec}/atom_cli_setup.py"
   end
 end
