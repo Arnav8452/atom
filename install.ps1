@@ -70,10 +70,13 @@ if ($cmdPy) {
 }
 if (-not $PyExe) {
   $cmdPython = Get-Command python -ErrorAction SilentlyContinue
-  # The WindowsApps python.exe is the Microsoft Store stub, not an interpreter.
-  if ($cmdPython -and $cmdPython.Source -notmatch '\\WindowsApps\\') {
-    $HookPy = "python"
-    $PyExe = $cmdPython.Source
+  if ($cmdPython) {
+    # Test execution: WindowsApps\python.exe may be the Store stub (empty/non-zero) or real Store Python.
+    $pyOut = & $cmdPython.Source -c "import sys; print(sys.executable)" 2>$null
+    if ($LASTEXITCODE -eq 0 -and $pyOut) {
+      $HookPy = "python"
+      $PyExe = "$pyOut".Trim()
+    }
   }
 }
 

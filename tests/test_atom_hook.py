@@ -439,6 +439,21 @@ class HookLifecycleTests(unittest.TestCase):
         conv = json.loads((Path(self.tmp.name) / "convs" / "sub1.json").read_text())
         self.assertEqual(conv["state"], "working")
 
+    def test_quota_error_without_model_name_marks_the_conversation_model(self) -> None:
+        self._run_main({"hookEventName": "PreToolUse", "conversationId": "c-q", "modelName": "gemini-3-pro"})
+        for event in ("Stop", "PostToolUse"):
+            with self.subTest(event=event):
+                (Path(self.tmp.name) / "limits.json").unlink(missing_ok=True)
+                payload = {"hookEventName": event, "conversationId": "c-q",
+                           "error": "You have reached the quota limit for this model."}
+                if event == "Stop":
+                    payload["terminationReason"] = "ERROR"
+                self._run_main(payload)
+                lim = self._limits()
+                self.assertEqual(lim["activeKey"], "gemini-3-pro")
+                self.assertIn("gemini-3-pro", lim["models"])
+                self.assertNotIn("default", lim["models"])
+
     def test_quota_limits_and_model_switch(self) -> None:
         lim_path = Path(self.tmp.name) / "limits.json"
         emo_path = Path(self.tmp.name) / "emotion.json"

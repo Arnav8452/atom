@@ -563,7 +563,7 @@ def handle(payload: dict) -> None:
     if event == "Stop":
         if is_quota_error(term, err):
             ttl = WEEKLY_LIMIT_TTL_SEC if WEEKLY_LIMIT_RE.search(err_text) else LIMIT_TTL_SEC
-            update_model_limits(HOME, model or "default", True, now, ttl=ttl, track_active=is_main, from_hook=True)
+            update_model_limits(HOME, conv_model or "default", True, now, ttl=ttl, track_active=is_main, from_hook=True)
         else:
             if model and not err and term != "ERROR":
                 update_model_limits(HOME, model, False, now, track_active=is_main, from_hook=True)
@@ -578,7 +578,7 @@ def handle(payload: dict) -> None:
     elif event == "PostToolUse" and err:
         if is_quota_error("", err, tool=True):
             ttl = WEEKLY_LIMIT_TTL_SEC if WEEKLY_LIMIT_RE.search(err_text) else LIMIT_TTL_SEC
-            update_model_limits(HOME, model or "default", True, now, ttl=ttl, track_active=is_main, from_hook=True)
+            update_model_limits(HOME, conv_model or "default", True, now, ttl=ttl, track_active=is_main, from_hook=True)
         else:
             write_json(emotion_path, {"emotion": "error", "ts": now})
     elif event in ("PreToolUse", "PostToolUse", "PostInvocation"):

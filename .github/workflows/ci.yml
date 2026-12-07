@@ -29,10 +29,15 @@ jobs:
         with:
           node-version: "22"
       - name: Compile Python sources
-        run: >-
-          python -m py_compile atom_hook.py atom_launch.py atom_status.py atom_cli_setup.py
-          tools/render_all.py tools/render_gemini_typing.py tools/render_idle.py
-          tools/render_moodboard.py tools/make_sprite.py tools/trigger_state.py tools/render_gallery.py
+        # Every tracked script, so a new tool or skill script can't slip by.
+        shell: python
+        run: |
+          import py_compile, subprocess
+          files = subprocess.run(["git", "ls-files", "*.py"], capture_output=True, text=True, check=True).stdout.split()
+          assert files
+          for f in files:
+            py_compile.compile(f, doraise=True)
+          print(f"compiled {len(files)} files")
       - name: Validate shell scripts
         if: runner.os != 'Windows'
         run: >-

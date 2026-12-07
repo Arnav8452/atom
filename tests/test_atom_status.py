@@ -121,6 +121,31 @@ class ResolveTests(unittest.TestCase):
         self.write("emotion.json", {"emotion": "canceled", "ts": NOW + 2})
         self.assertEqual(self.resolve(payload, now=NOW + 3)["state"], "canceled")
 
+    def test_previous_turns_reaction_does_not_end_the_next_turn(self) -> None:
+        # Turn 1 errors; turn 2 starts and ends well inside the emotion TTL.
+        self.write("emotion.json", {"emotion": "error", "ts": NOW - 5})
+        payload = {"conversation_id": "c", "agent_state": "working"}
+        self.resolve(payload, now=NOW)
+        self.resolve(payload, now=NOW + 5)
+        payload["agent_state"] = "idle"
+        self.assertEqual(self.resolve(payload, now=NOW + 10)["state"], "done")
+
+    def test_switching_to_a_model_with_quota_wakes(self) -> None:
+        self.write("limits.json", {
+            "models": {"gemini-4-neon-high": {"limited": True, "until": NOW + 300}},
+            "activeKey": "gemini-4-neon-high",
+        })
+        same = {"agent_state": "idle", "model": {"display_name": "Gemini 4 Neon (High)", "effort": "high"}}
+        self.assertEqual(self.resolve(same)["state"], "sleeping")
+        other = {"agent_state": "idle", "model": {"id": "x", "display_name": "Gemini 4 Argon (Medium)"}}
+        self.assertEqual(self.resolve(other)["state"], "idle")
+        # A model the hook marked limited earlier still sleeps when picked.
+        self.write("limits.json", {
+            "models": {"gemini-4-argon-medium": {"limited": True, "until": NOW + 300}},
+            "activeKey": "gemini-4-neon-high",
+        })
+        self.assertEqual(self.resolve(other)["state"], "sleeping")
+
     def test_idle_without_turn_stays_idle(self) -> None:
         self.write("emotion.json", {"emotion": "error", "ts": NOW})
         self.assertEqual(self.resolve({"conversation_id": "c", "agent_state": "idle"})["state"], "idle")
@@ -183,7 +208,7 @@ class ResolveTests(unittest.TestCase):
             "transcript_path": "/tmp/t.jsonl",
         })
         stored = Path(self.home, "cli", "c.json").read_text(encoding="utf-8")
-        self.assertEqual(set(json.loads(stored)), {"busy", "reaction", "reaction_ts", "ts"})
+        self.assertEqual(set(json.loads(stored)), {"busy", "busy_since", "reaction", "reaction_ts", "ts"})
         for secret in ("someone", "example.com", "secret", "t.jsonl"):
             self.assertNotIn(secret, stored)
 

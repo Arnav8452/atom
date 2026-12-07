@@ -77,8 +77,13 @@ fi
 command -v python3 >/dev/null || { say "python3 is required"; exit 1; }
 
 # Locate the code: this checkout, or clone/update one when piped from curl.
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
-if [ ! -f "$SRC/plugin.json" ]; then
+# Piped into bash, BASH_SOURCE is empty and $0 is "bash", whose dirname is the
+# current folder: never take that folder for Atom's checkout.
+SRC=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+fi
+if [ -z "$SRC" ] || [ ! -f "$SRC/plugin.json" ] || [ ! -f "$SRC/atom_launch.py" ]; then
   ATOM_REPO="${ATOM_REPO:-https://github.com/Arnav8452/atom.git}"
   SRC="${ATOM_DIR:-$HOME/.local/share/antigravity-atom}"
   if [ -d "$SRC/.git" ]; then

@@ -218,7 +218,7 @@
     return cachedRecolour(`${skinName}:${state}`, source.bitmap, look, source.w, source.h, (bitmap) => {
       const own = sheets[skinName];
       if (!own) { closeBmp(bitmap); return; }
-      const nextEntry = { ...source, bitmap, look: { speed: look.speed } };
+      const nextEntry = { ...source, bitmap, look: { speed: look.speed }, _mood: null, _moodSrc: null };
       own[state] = nextEntry;
       if (moodColor) ensureMoodBitmap(skinName, state, nextEntry, moodColor);
       if (skinName === skin && playing === state) {

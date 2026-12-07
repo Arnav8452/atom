@@ -23,7 +23,7 @@ package() {
   install -d "${pkgdir}/opt/antigravity-atom/assets"
   install -m644 plugin.json hooks.json atom_inject.js atom_lab.js atom_swarm.js LICENSE README.md "${pkgdir}/opt/antigravity-atom/"
   install -m644 assets/logo.png "${pkgdir}/opt/antigravity-atom/assets/"
-  install -m755 atom_hook.py atom_launch.py install.sh "${pkgdir}/opt/antigravity-atom/"
+  install -m755 atom_hook.py atom_launch.py atom_status.py atom_cli_setup.py install.sh "${pkgdir}/opt/antigravity-atom/"
   for skin_dir in assets/*/; do
     skin_name="$(basename "${skin_dir}")"
     install -d "${pkgdir}/opt/antigravity-atom/assets/${skin_name}"

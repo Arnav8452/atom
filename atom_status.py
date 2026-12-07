@@ -525,6 +525,24 @@ def _num(value: object) -> float | None:
     return float(value)
 
 
+# Effort/variant words the desktop Atom also ignores when matching model names.
+_MODEL_VARIANT = re.compile(r"-(?:high|low|medium|fast|thinking|preview|experimental|exp|latest|auto)(?=-|$)")
+
+
+def _model_key(name: object) -> str:
+    """The hook's limits.json key for a model name (atom_hook.normalize_model_name)."""
+    s = str(name or "").strip().lower()
+    if "/" in s:
+        s = s.rsplit("/", 1)[-1]
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+
+def _same_model(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    return a == b or _MODEL_VARIANT.sub("", a) == _MODEL_VARIANT.sub("", b)
+
+
 def quota_status(payload: dict, home: str, now: float) -> tuple[bool, float | None]:
     """(out of quota?, when it comes back as a unix time or None).
 
@@ -555,6 +573,17 @@ def quota_status(payload: dict, home: str, now: float) -> tuple[bool, float | No
     limits = _read_json(os.path.join(home, "limits.json"))
     models = limits.get("models")
     key = str(limits.get("activeKey") or "")
+    model = payload.get("model")
+    current = [
+        k for k in (_model_key(model.get("id")), _model_key(model.get("display_name")))
+        if k
+    ] if isinstance(model, dict) else []
+    if current and not any(_same_model(key, c) for c in current):
+        # agy has another model selected than the hook last saw (switched
+        # while idle): use that model's own limit, if the hook recorded one.
+        key = next(
+            (k for k in models if any(_same_model(k, c) for c in current)), ""
+        ) if isinstance(models, dict) else ""
     if isinstance(models, dict) and key and isinstance(models.get(key), dict):
         entry = models[key]
         until = _num(entry.get("until"))
@@ -591,6 +620,7 @@ def resolve(payload: dict, home: str = HOME, now: float | None = None, remember:
     mem_path = os.path.join(home, "cli", f"{conv}.json") if conv else ""
     memory = _read_json(mem_path) if mem_path else {}
     was_busy = bool(memory.get("busy"))
+    busy_since = _num(memory.get("busy_since")) or 0.0
     reaction = str(memory.get("reaction") or "")
     reaction_ts = _num(memory.get("reaction_ts")) or 0.0
 
@@ -626,7 +656,9 @@ def resolve(payload: dict, home: str = HOME, now: float | None = None, remember:
         # Idle. A turn that just ended gets a reaction that sticks around
         # until the next turn: the status line only redraws on state changes.
         if was_busy:
-            reaction = emo if emo in REACTIONS and emo_fresh else "done"
+            # Only a reaction written during this turn: an earlier turn's
+            # error or cancel can still be fresh when a quick turn ends.
+            reaction = emo if emo in REACTIONS and emo_fresh and emo_ts >= busy_since else "done"
             reaction_ts = now
         elif reaction and emo in REACTIONS and emo_fresh and emo_ts > reaction_ts:
             # The Stop hook can land just after the status line first redrew.
@@ -650,6 +682,7 @@ def resolve(payload: dict, home: str = HOME, now: float | None = None, remember:
             prune_stale_files(os.path.join(home, "cli"), now, keep=("view.json",))
         _write_json(mem_path, {
             "busy": busy,
+            "busy_since": (busy_since if was_busy else now) if busy else 0,
             "reaction": "" if busy else reaction,
             "reaction_ts": 0 if busy else reaction_ts,
             "ts": now,
