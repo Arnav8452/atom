@@ -135,7 +135,7 @@ function makeHarness({
         rotate() {},
         clearRect() {},
         fillRect(x, y, w, h) { fillCalls.push({ x, y, w, h, fillStyle: ctxObj.fillStyle, alpha: ctxObj.globalAlpha }); },
-        drawImage(_bmp, sx, sy) { drawCalls.push({ sx, sy, alpha: ctxObj.globalAlpha }); },
+        drawImage(bmp, sx, sy) { drawCalls.push({ sx, sy, alpha: ctxObj.globalAlpha, closed: Boolean(bmp?.closed) }); },
       };
       return ctxObj;
     }
@@ -1015,6 +1015,28 @@ test("setMood tints across active work states lazily and cools smoothly on clear
 
   h.window.__atom.destroy();
   assert.ok(h.createdBitmaps.length >= 4 && h.createdBitmaps.every((b) => b.closed));
+});
+
+test("a recoloured stand-in never closes the mood tint its source sheet still draws", async () => {
+  const h = makeHarness();
+  const b64 = Buffer.from("webp").toString("base64");
+  await h.window.__atom.__loadSkin("atom", { idle: { webp: b64, w: 200, h: 160, cols: 4, durations: [100, 100, 100, 100] } });
+  await h.advance(20);
+
+  // Angry while idle builds idle's own mood tint.
+  h.window.__atom.setMood("angry");
+  await h.advance(800);
+  // "thinking" is missing, so it plays a recoloured stand-in of idle, then tints that too.
+  h.window.__atom.setBase("thinking");
+  await h.advance(1500);
+  assert.equal(h.window.__atom.state.playing, "thinking");
+  h.window.__atom.setBase("idle");
+  h.drawCalls.length = 0;
+  await h.advance(1500);
+  assert.equal(h.window.__atom.state.playing, "idle");
+  assert.ok(h.drawCalls.length > 0);
+  assert.ok(h.drawCalls.every((d) => !d.closed), "idle must not draw a closed mood bitmap");
+  h.window.__atom.destroy();
 });
 
 test("anti-blitz MIN_DWELL_MS prevents rapid busy-state flicker while keeping idle wakeups fast", async () => {
