@@ -1,3 +1,4 @@
+import http.server
 import json
 import os
 import socket
@@ -5,6 +6,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -736,6 +738,64 @@ class WsCdpTests(unittest.TestCase):
         finally:
             srv_sock.close()
             cli_sock.close()
+
+
+class DiscoverWsUrlTests(unittest.TestCase):
+    def test_discovery_ignores_configured_proxy(self) -> None:
+        ws_url = "ws://127.0.0.1:9/devtools/browser/x"
+        proxy_hits: list[str] = []
+
+        class VersionHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/json/version":
+                    body = json.dumps({"webSocketDebuggerUrl": ws_url}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        class ProxyHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                proxy_hits.append(self.path)
+                body = b"not json"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        version_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), VersionHandler)
+        proxy_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+        version_port = version_srv.server_address[1]
+        proxy_url = f"http://127.0.0.1:{proxy_srv.server_address[1]}"
+        for srv in (version_srv, proxy_srv):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            app = mock.Mock()
+            app.poll.return_value = None
+            with mock.patch.dict(os.environ, {"http_proxy": proxy_url, "HTTP_PROXY": proxy_url}):
+                # urllib only consults no_proxy when it is set; drop it so
+                # the proxy env above is the only influence on routing.
+                os.environ.pop("no_proxy", None)
+                os.environ.pop("NO_PROXY", None)
+                got = atom_launch._discover_ws_url(version_port, app, timeout=2.0)
+            self.assertEqual(got, ws_url)
+            self.assertEqual(proxy_hits, [])
+        finally:
+            version_srv.shutdown()
+            version_srv.server_close()
+            proxy_srv.shutdown()
+            proxy_srv.server_close()
 
 
 class WindowsPipeTests(unittest.TestCase):
