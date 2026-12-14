@@ -1371,7 +1371,7 @@ test("right-click opens lazy context menu, toggles side, and opens Atom Lab to s
   assert.equal(labHost.style.display, "block");
   const menuEl = labHost.shadow.querySelector(".menu");
   assert.equal(menuEl.style.display, "flex");
-  assert.equal(menuEl.children.length, 3);
+  assert.equal(menuEl.children.length, 4);
 
   // Clicking "Move to Left" updates alignment and closes the menu
   const alignBtn = menuEl.children[2];
@@ -2318,4 +2318,88 @@ test("6->7 rolls +1 bucket to scoop 6th mini into +2, and 7->6 sends +1 bucket b
   assert.equal(bucketCanvas.style.display, "none");
 
   h.window.__atom.destroy();
+});
+
+test("right-click menu size sliders resize Main Atom and Subagents live, persist, clamp, and reset", async () => {
+  const h = makeHarness();
+  await h.window.__atom.__loadSkin("atom", fakeSkinPayload());
+  await h.advance(20);
+  const swarmBox = h.mountSwarm();
+  const baseWidth = h.window.__atom.state.widthCss;
+  assert.equal(h.window.__atom.state.scale, 1);
+  assert.equal(h.window.__atom.state.subScale, 1);
+
+  h.window.__atom.setSwarm({
+    count: 7,
+    workers: ["w0", "w1", "w2", "w3", "w4", "w5", "w6"].map((id) => ({ id, state: "working", mood: null })),
+    messages: [],
+  });
+  await h.advance(1800);
+  const swarmMainWidth = h.window.__atom.state.widthCss;
+  const bucketCanvas = swarmBox.children[0];
+  const miniCanvas = swarmBox.children[2];
+  const origMiniW = miniCanvas.width;
+  const origBucketW = bucketCanvas.width;
+  const origVisibleMinis = h.window.__atom.state.swarm.minis;
+
+  // Open context menu and mount Lab
+  h.triggerHitContextMenu({ clientX: 900, clientY: 500 });
+  const labHost = h.mountLab([{ id: "atom", name: "Atom", tagline: "Original", accent: "#38bdf8", states: 19 }]);
+  const menuEl = labHost.shadow.querySelector(".menu");
+  const sizeBox = menuEl.children[3];
+  const resetBtn = sizeBox.children[0].children[1];
+  const mainSlider = sizeBox.children[1].children[1];
+  const mainVal = sizeBox.children[1].children[0].children[1];
+  const subSlider = sizeBox.children[2].children[1];
+  const subVal = sizeBox.children[2].children[0].children[1];
+
+  assert.equal(resetBtn.hidden, true);
+  assert.equal(mainSlider.value, "100");
+  assert.equal(mainVal.textContent, "100%");
+  assert.equal(subSlider.value, "100");
+  assert.equal(subVal.textContent, "100%");
+
+  // Adjust Main slider to 150%
+  mainSlider.value = "150";
+  for (const fn of mainSlider.listeners.get("input") || []) fn({ stopPropagation() {} });
+  assert.equal(h.window.__atom.state.scale, 1.5);
+  assert.equal(h.storage.get("atom.scale"), "1.5");
+  assert.equal(mainVal.textContent, "150%");
+  assert.equal(resetBtn.hidden, false);
+  assert.ok(h.window.__atom.state.widthCss > baseWidth, "expected Main Atom widthCss to grow");
+
+  // Adjust Subagents slider to 180% -> resizes minis & bucket live and shrinks visible cap if needed
+  subSlider.value = "180";
+  for (const fn of subSlider.listeners.get("input") || []) fn({ stopPropagation() {} });
+  await h.advance(32);
+  assert.equal(h.window.__atom.state.subScale, 1.8);
+  assert.equal(h.storage.get("atom.subScale"), "1.8");
+  assert.equal(subVal.textContent, "180%");
+  assert.ok(miniCanvas.width > origMiniW, "expected mini canvas to grow");
+  assert.ok(bucketCanvas.width > origBucketW, "expected overflow bucket canvas to grow");
+  assert.ok(h.window.__atom.state.swarm.minis <= origVisibleMinis, "expected visible cap to adjust when minis grow");
+
+  // Reset restores (1, 1), updates storage, resizes back, and hides Reset
+  for (const fn of resetBtn.listeners.get("click") || []) fn({ stopPropagation() {} });
+  await h.advance(32);
+  assert.equal(h.window.__atom.state.scale, 1);
+  assert.equal(h.window.__atom.state.subScale, 1);
+  assert.equal(h.storage.get("atom.scale"), "1");
+  assert.equal(h.storage.get("atom.subScale"), "1");
+  assert.equal(h.window.__atom.state.widthCss, swarmMainWidth);
+  assert.equal(miniCanvas.width, origMiniW);
+  assert.equal(bucketCanvas.width, origBucketW);
+  assert.equal(resetBtn.hidden, true);
+  h.window.__atom.destroy();
+
+  // Reloading restores valid saved scales and clamps out-of-range / invalid values
+  const h2 = makeHarness({ initialStorage: { "atom.scale": "1.35", "atom.subScale": "99" } });
+  assert.equal(h2.window.__atom.state.scale, 1.35);
+  assert.equal(h2.window.__atom.state.subScale, 2);
+  h2.window.__atom.destroy();
+
+  const h3 = makeHarness({ initialStorage: { "atom.scale": "0.1", "atom.subScale": "bad" } });
+  assert.equal(h3.window.__atom.state.scale, 0.5);
+  assert.equal(h3.window.__atom.state.subScale, 1);
+  h3.window.__atom.destroy();
 });

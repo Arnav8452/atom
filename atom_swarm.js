@@ -122,13 +122,18 @@
     const seenMsgs = new Set();
     const chats = [];
 
+    function subScaleOf() {
+      const v = typeof bridge.subScale === "function" ? bridge.subScale() : 1;
+      return Number.isFinite(v) && v > 0 ? v : 1;
+    }
+
     function miniDims(baseW) {
-      const w = Math.max(26, Math.round(baseW * MINI_RATIO));
+      const w = Math.max(26, Math.round(baseW * MINI_RATIO * subScaleOf()));
       return [w, Math.round(w * 0.8)];
     }
 
     function bucketDims(baseW) {
-      const w = Math.max(24, Math.round(baseW * 0.36));
+      const w = Math.max(24, Math.round(baseW * 0.36 * subScaleOf()));
       return [w, w];
     }
 
