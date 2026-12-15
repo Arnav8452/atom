@@ -464,7 +464,7 @@ ideas, art, memes and testing all come from there.
 | Atomic Neon Cat | [the-kringel](https://github.com/the-kringel), who also made it |
 | The Mad Scientist | [Omkar Joshi](https://github.com/OmkarJ212), who also made it |
 
-**Contributors:** [Rohan Gadakh](https://github.com/rohangadakh) · [Omkar Joshi](https://github.com/OmkarJ212) (swarm mini-Atoms, The Mad Scientist skin, the pixel-art Atom Lab curtain and the atom-skin-creator agent skill) · [the-kringel](https://github.com/the-kringel) (Atomic Neon Cat skin and its orbiting electrons, the Windows DevTools pipe that closes the open debug port, and fixes for false quota alerts, stale reload scripts and leftover temp files)
+**Contributors:** [Rohan Gadakh](https://github.com/rohangadakh) (Alt+click left/right toggle, the already-running-without-debugging warning, Microsoft Store Python support in `install.ps1`, and the README layout and install guide) · [Omkar Joshi](https://github.com/OmkarJ212) (swarm mini-Atoms, The Mad Scientist skin, the pixel-art Atom Lab curtain and the atom-skin-creator agent skill) · [the-kringel](https://github.com/the-kringel) (Atomic Neon Cat skin and its orbiting electrons, the Windows DevTools pipe that closes the open debug port, and fixes for false quota alerts, stale reload scripts and leftover temp files) · [Darul Qutni](https://github.com/DarulQutni-Q) (local DevTools discovery that bypasses a configured proxy) · [Lime](https://github.com/toxiclim3) (Main and Subagent size sliders in the right-click menu)
 
 **Edge cases:** [u/Altruistic-Friend372](https://www.reddit.com/user/Altruistic-Friend372/)
 
