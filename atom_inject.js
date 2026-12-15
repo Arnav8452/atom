@@ -51,6 +51,13 @@
   let skin = skinNames.includes(DEFAULT_SKIN) ? DEFAULT_SKIN : (skinNames.includes(savedSkin) ? savedSkin : (skinNames.includes(FIRST_SKIN) ? FIRST_SKIN : skinNames[0]));
   const savedAlign = readStorage("atom.align");
   let align = savedAlign === "left" ? "left" : "right";
+  const cSc = (v) => (v = parseFloat(v), isFinite(v) ? M.round(M.min(2, M.max(0.5, v)) * 100) / 100 : 1);
+  let scale = cSc(readStorage("atom.scale")), subScale = cSc(readStorage("atom.subScale"));
+  const setSizes = (a, b) => {
+    if (a != null) writeStorage("atom.scale", `${scale = cSc(a)}`);
+    if (b != null) writeStorage("atom.subScale", `${subScale = cSc(b)}`);
+    place(); scheduleTick();
+  };
 
   const sheets = {};
   const recolouring = new Set();
@@ -924,7 +931,7 @@
       hideHost();
       return;
     }
-    const baseW = M.min(SIZE.max, M.max(SIZE.min, r.width * SIZE.ofBar));
+    const baseW = M.min(SIZE.max, M.max(SIZE.min, r.width * SIZE.ofBar)) * scale;
     const width = M.round(baseW * (swarmApi ? swarmApi.scale() : 1));
     const height = (width * sheet.h) / sheet.w;
 
@@ -1016,7 +1023,7 @@
       const previews = (labReq === "lab" || labApi?.isOpen()) ? skinNames.filter((n) => !sheets[n]?.idle) : null;
       return previews && (!labApi || previews.length) ? { lab: !labApi, previews } : null;
     },
-    setSkin, openLab, closeLab, openMenu,
+    setSkin, openLab, closeLab, openMenu, setSizes,
     __markSynced(n) { if (n === skin) syncedSkin = n; },
     __mountLab(factory) {
       if (destroyed || typeof factory !== "function") return;
@@ -1024,6 +1031,7 @@
       labApi = factory({
         host, skinNames, getSkin: () => skin, selectSkin: setSkin,
         getAlign: () => align, toggleAlign, canDance: () => !(moodBlocksDance() || limitSleep),
+        getSizes: () => [scale, subScale], setSizes,
         dance: triggerDance, getSheet: (n, st) => (sheets[n] && (sheets[n][st] || sheets[n].idle)) || null,
         onClose: () => { if (labReq === "lab") labReq = null; },
       });
@@ -1040,6 +1048,7 @@
         getSheet: (st, sk) => sheets[sk || skin]?.[st] || null,
         curSheet: () => (sheet ? { sheet, frame, state: playing } : null),
         skin: () => skin, mood: () => mood, ensureMood: ensureMoodBitmap,
+        subScale: () => subScale,
         drawSheet: drawSheetFrame, loopRange, place, scheduleTick,
         refresh: (withCurtain) => {
           if (!activated || !playing) return;
@@ -1166,7 +1175,7 @@
         labOpen: Boolean(labReq === "lab" || labApi?.isOpen()),
         menuOpen: Boolean(labReq === "menu" || labApi?.isMenuOpen()),
         swarm: swarmApi ? swarmApi.info() : null,
-        uiModel, pending, reaction, widthCss, frame,
+        uiModel, pending, reaction, widthCss, scale, subScale, frame,
         frames: sheet && sheet.durations.length, activated,
       };
     },

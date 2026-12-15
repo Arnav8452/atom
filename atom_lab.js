@@ -18,7 +18,7 @@
               pointer-events: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
               color: #e2e8f0; }
       * { box-sizing: border-box; }
-      .menu { position: fixed; min-width: 168px; padding: 5px; border-radius: 11px; display: none;
+      .menu { position: fixed; min-width: 210px; padding: 5px; border-radius: 11px; display: none;
               flex-direction: column; gap: 2px; pointer-events: auto;
               background: linear-gradient(180deg, rgba(20, 25, 38, 0.98), rgba(13, 17, 26, 0.98));
               border: 1px solid rgba(148, 163, 184, 0.22);
@@ -32,6 +32,17 @@
       .mLeft { display: flex; align-items: center; gap: 7px; }
       .mb { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
             background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+      .mSize { border-top: 1px solid rgba(148, 163, 184, 0.14); margin-top: 3px;
+               padding: 7px 10px 4px; display: flex; flex-direction: column; gap: 6px; }
+      .mSizeHdr { display: flex; align-items: center; justify-content: space-between;
+                  font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
+                  text-transform: uppercase; color: #94a3b8; }
+      .menu .mReset { padding: 1px 5px; font-size: 10px; color: #7dd3fc; border-radius: 5px;
+                      text-transform: none; letter-spacing: 0; }
+      .mRow { display: flex; flex-direction: column; }
+      .mLbl { display: flex; justify-content: space-between; font-size: 11px; color: #cbd5e1; }
+      .mVal { color: #7dd3fc; font-variant-numeric: tabular-nums; }
+      .mRange { width: 100%; height: 14px; margin: 2px 0 0; accent-color: #38bdf8; cursor: pointer; }
       .backdrop { position: fixed; inset: 0; background: rgba(6, 9, 15, 0.72);
                   backdrop-filter: blur(8px); display: none; align-items: center;
                   justify-content: center; padding: 20px; pointer-events: auto; }
@@ -161,6 +172,69 @@
     const mLab = mkMenuBtn("Atom Lab", String(list.length));
     const mDance = mkMenuBtn("Dance");
     const mAlign = mkMenuBtn("Move to Left");
+
+    const sizeBox = document.createElement("div");
+    sizeBox.className = "mSize";
+    const sizeHdr = document.createElement("div");
+    sizeHdr.className = "mSizeHdr";
+    const sizeTitle = document.createElement("span");
+    sizeTitle.textContent = "Size";
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "mReset";
+    resetBtn.textContent = "Reset";
+    sizeHdr.appendChild(sizeTitle);
+    sizeHdr.appendChild(resetBtn);
+    sizeBox.appendChild(sizeHdr);
+
+    const mkSlider = (label, ariaLabel, isMain) => {
+      const row = document.createElement("div");
+      row.className = "mRow";
+      const lbl = document.createElement("div");
+      lbl.className = "mLbl";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = label;
+      const valSpan = document.createElement("span");
+      valSpan.className = "mVal";
+      lbl.appendChild(nameSpan);
+      lbl.appendChild(valSpan);
+      const input = document.createElement("input");
+      input.type = "range";
+      input.className = "mRange";
+      input.min = "50";
+      input.max = "200";
+      input.step = "5";
+      input.setAttribute("aria-label", ariaLabel);
+      input.addEventListener("input", (e) => {
+        e?.stopPropagation?.();
+        const v = Number(input.value) / 100;
+        bridge.setSizes?.(isMain ? v : null, isMain ? null : v);
+        syncSizes();
+      });
+      row.appendChild(lbl);
+      row.appendChild(input);
+      sizeBox.appendChild(row);
+      return { input, valSpan };
+    };
+    const sMain = mkSlider("Main", "Main Atom size", true);
+    const sSub = mkSlider("Subagents", "Subagent size", false);
+    menuEl.appendChild(sizeBox);
+
+    function syncSizes() {
+      const [ms, ss] = bridge.getSizes?.() || [1, 1];
+      const mp = Math.round(ms * 100);
+      const sp = Math.round(ss * 100);
+      sMain.input.value = String(mp);
+      sMain.valSpan.textContent = `${mp}%`;
+      sSub.input.value = String(sp);
+      sSub.valSpan.textContent = `${sp}%`;
+      resetBtn.hidden = ms === 1 && ss === 1;
+    }
+    resetBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      bridge.setSizes?.(1, 1);
+      syncSizes();
+    });
 
     if (list.length > 6 && searchInput) {
       searchInput.hidden = false;
@@ -377,6 +451,7 @@
       menuOpen = true;
       mDance.b.disabled = !bridge.canDance();
       mAlign.left.textContent = bridge.getAlign() === "left" ? "Move to Right" : "Move to Left";
+      syncSizes();
       const vw = window.innerWidth || document.documentElement?.clientWidth || 1280;
       const vh = window.innerHeight || document.documentElement?.clientHeight || 800;
       let px = x, py = y;
@@ -385,8 +460,8 @@
         px = hr ? hr.left + hr.width * 0.5 : 16;
         py = hr ? hr.top + 8 : 16;
       }
-      const left = Math.max(8, Math.min(vw - 176, Math.round(px)));
-      const top = py > vh - 140 ? Math.max(8, Math.round(py - 124)) : Math.max(8, Math.round(py + 6));
+      const left = Math.max(8, Math.min(vw - 224, Math.round(px)));
+      const top = py > vh - 240 ? Math.max(8, Math.round(py - 226)) : Math.max(8, Math.round(py + 6));
       menuEl.style.left = `${left}px`;
       menuEl.style.top = `${top}px`;
       syncHostDisplay();
