@@ -1373,7 +1373,7 @@ def cmd_verify(_args: argparse.Namespace) -> int:
             "sys.path.insert(0, '.')\n"
             "import atom_launch\n"
             "s = atom_launch.build_bootstrap_script()\n"
-            "assert len(s) < 36000, len(s)\n"
+            "assert len(s.encode('utf-8')) < atom_launch.BOOTSTRAP_MAX_BYTES, len(s.encode('utf-8'))\n"
             "for js in (s, atom_launch.build_lab_script(), atom_launch.build_swarm_script()):\n"
             "    subprocess.run(['node', '--check', '-'], input=js, text=True, encoding='utf-8', check=True)\n"
         )

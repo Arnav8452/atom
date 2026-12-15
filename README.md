@@ -360,7 +360,7 @@ flowchart LR
 
 - **Hooks (`plugin.json` + `hooks.json`):** Runs `python3 -S -I ./atom_hook.py <Event>` on 6 lifecycle events (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation`, `Stop`), writes per-conversation state/mood/limit JSON, and wakes the launcher via `notify.sock` (POSIX) or loopback UDP `notify.port` (Windows).
 - **In the CLI (`atom_status.py`):** `agy` runs it as its custom status line with the session state on stdin; it combines that with the same hook files and prints the bar or the big Atom. See [CLI.md](CLI.md#how-it-works).
-- **In-app rendering (`atom_launch.py` + `atom_inject.js`):** Launches Antigravity with `--remote-debugging-pipe` on every OS (Windows gets the pipe handles through `STARTUPINFO.lpReserved2`; `ATOM_WIN_DEVTOOLS=port` falls back to a loopback `--remote-debugging-port`), injects the `<36 KB` bootstrap, and streams WebP sprites lazily into localhost pages mounting `[data-testid="agent-input-box"]` (lazily loading `atom_lab.js` and `atom_swarm.js` on demand).
+- **In-app rendering (`atom_launch.py` + `atom_inject.js`):** Launches Antigravity with `--remote-debugging-pipe` on every OS (Windows gets the pipe handles through `STARTUPINFO.lpReserved2`; `ATOM_WIN_DEVTOOLS=port` falls back to a loopback `--remote-debugging-port`), injects the `<40 KB` bootstrap, and streams WebP sprites lazily into localhost pages mounting `[data-testid="agent-input-box"]` (lazily loading `atom_lab.js` and `atom_swarm.js` on demand).
 
 ## Project Layout
 

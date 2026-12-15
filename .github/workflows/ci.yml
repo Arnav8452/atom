@@ -50,7 +50,8 @@ jobs:
           sys.path.insert(0, ".")
           import atom_launch
           s = atom_launch.build_bootstrap_script()
-          assert len(s) < 36000
+          n = len(s.encode("utf-8"))
+          assert n < atom_launch.BOOTSTRAP_MAX_BYTES, f"bootstrap is {n} bytes, budget {atom_launch.BOOTSTRAP_MAX_BYTES}"
           for js in (s, atom_launch.build_lab_script(), atom_launch.build_swarm_script()):
             subprocess.run(["node", "--check", "-"], input=js, text=True, encoding="utf-8", check=True)
       - name: Run Python unit tests

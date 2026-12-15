@@ -386,7 +386,7 @@ class AtomBridgeTests(unittest.TestCase):
         sr = atom_launch.StateReader(self.home)
         atom = atom_launch.Atom(cdp, state=sr)
 
-        self.assertLess(len(atom.script), 36_000)
+        self.assertLess(len(atom.script.encode("utf-8")), atom_launch.BOOTSTRAP_MAX_BYTES)
         self.assertNotIn("data:image/webp", atom.script)
         self.assertNotIn("UklGR", atom.script)
 
@@ -1403,7 +1403,7 @@ class PreviewToolsTests(unittest.TestCase):
 
     def test_compacted_scripts_pass_node_check_and_cap(self) -> None:
         boot = atom_launch.build_bootstrap_script()
-        self.assertLess(len(boot.encode("utf-8")), 36000)
+        self.assertLess(len(boot.encode("utf-8")), atom_launch.BOOTSTRAP_MAX_BYTES)
         for js in (boot, atom_launch.build_lab_script(), atom_launch.build_swarm_script()):
             subprocess.run(["node", "--check", "-"], input=js, text=True, encoding="utf-8", check=True)
 

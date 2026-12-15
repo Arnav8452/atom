@@ -19,7 +19,7 @@ Please keep these invariants intact (also summarized in [`AGENTS.md`](.agents/ru
 
 1. **Stdlib-only runtime:** Keep `atom_hook.py`, `atom_launch.py`, `install.sh`, and `install.ps1` free of external packages.
 2. **Hook safety (`atom_hook.py`):** Must execute cleanly under `python3 -S -I`, always exit `0`, never print anything to `stdout` on `PreToolUse`, and write `{}` on other hook events.
-3. **Lightweight bootstrap (`atom_inject.js`):** Keep `atom_launch.build_bootstrap_script()` under `36,000` bytes with zero embedded sprites or CSP-violating `<img src="data:...">` URLs.
+3. **Lightweight bootstrap (`atom_inject.js`):** Keep `atom_launch.build_bootstrap_script()` under `atom_launch.BOOTSTRAP_MAX_BYTES` (40,000 bytes) with zero embedded sprites or CSP-violating `<img src="data:...">` URLs. The bootstrap runs on every page load in every Antigravity window, so put on-demand features in `atom_lab.js` or `atom_swarm.js` instead. The comment on `BOOTSTRAP_MAX_BYTES` explains the budget.
 4. **Localhost-only & privacy:** Never add telemetry, outbound network requests, or prompt logging to `~/.antigravity-atom`.
 5. **Preserve original artwork:** Never delete or overwrite reference files in `art/`.
 
@@ -30,7 +30,7 @@ Run the full check suite locally before submitting a pull request:
 ```bash
 python3 -m py_compile atom_hook.py atom_launch.py tools/render_all.py tools/render_gemini_typing.py tools/render_idle.py tools/render_moodboard.py tools/make_sprite.py tools/trigger_state.py
 bash -n install.sh tools/build_assets.sh packaging/aur/PKGBUILD packaging/aur/antigravity-atom-git.install
-python3 -c 'import atom_launch, subprocess; s=atom_launch.build_bootstrap_script(); print(len(s)); assert len(s) < 36000; subprocess.run(["node", "--check", "-"], input=s, text=True, check=True)'
+python3 -c 'import atom_launch, subprocess; s=atom_launch.build_bootstrap_script(); n=len(s.encode()); print(n); assert n < atom_launch.BOOTSTRAP_MAX_BYTES; subprocess.run(["node", "--check", "-"], input=s, text=True, check=True)'
 python3 -m unittest discover -s tests -v
 node --test tests/test_atom_inject.mjs
 ```

@@ -17,5 +17,5 @@ Fixes #
 
 - [ ] `python3 -m unittest discover -s tests -v` passes
 - [ ] `node --test tests/test_atom_inject.mjs` passes
-- [ ] Bootstrap script remains `< 36,000` bytes and passes `node --check`
+- [ ] Bootstrap script stays under `atom_launch.BOOTSTRAP_MAX_BYTES` (40,000 bytes) and passes `node --check`
 - [ ] Kept runtime stdlib-only (`atom_hook.py` & `atom_launch.py`) and zero network calls

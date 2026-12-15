@@ -101,6 +101,17 @@ THINKING_STALE_SEC = 20 * 60
 PRUNE_AFTER_SEC = 24 * 3600
 MTIME_GUARD_SEC = 0.05
 FIRST_RUN_SKIN = "v2"  # skin shown until the user picks one (must match FIRST_SKIN in atom_inject.js)
+# Size budget, in UTF-8 bytes, for build_bootstrap_script() (compacted atom_inject.js).
+# The bootstrap is registered with Page.addScriptToEvaluateOnNewDocument, so Chromium
+# parses and runs it on every page load in every Antigravity window, before the page's
+# own scripts, even on pages where Atom never mounts. It also goes out again over CDP
+# on every attach and reload. Keeping it small keeps that per-page cost negligible,
+# and it catches sprites or base64 data inlined by mistake: those must stay lazy
+# (__loadState / __loadSkin), and anything on demand belongs in atom_lab.js or
+# atom_swarm.js, which are only sent when needed. It is the project's own budget, not
+# a Chromium or Antigravity limit: raise it deliberately when a feature needs the room.
+# 36,000 -> 40,000 for the size sliders (PR #18).
+BOOTSTRAP_MAX_BYTES = 40_000
 HUB_URL = re.compile(r"^https?://(127\.0\.0\.1|localhost):\d+/")
 # DevTools discovery is local-only: never route it through a configured
 # HTTP proxy (urllib honors HTTP_PROXY by default).
