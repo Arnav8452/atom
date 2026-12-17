@@ -202,7 +202,7 @@
       input.type = "range";
       input.className = "mRange";
       input.min = "50";
-      input.max = "200";
+      input.max = "300";
       input.step = "5";
       input.setAttribute("aria-label", ariaLabel);
       input.addEventListener("input", (e) => {
@@ -371,7 +371,7 @@
         rec.cv.style.width = `${cw}px`;
         rec.cv.style.height = `${ch}px`;
       }
-      rec.ctx.imageSmoothingEnabled = true;
+      rec.ctx.imageSmoothingEnabled = bridge.smoothFor ? bridge.smoothFor(rec.id) : true;
       rec.ctx.imageSmoothingQuality = "low";
       rec.ctx.clearRect(0, 0, pw, ph);
       const sx = (rec.frame % s.cols) * s.w;
@@ -460,11 +460,12 @@
         px = hr ? hr.left + hr.width * 0.5 : 16;
         py = hr ? hr.top + 8 : 16;
       }
+      syncHostDisplay();
+      const mh = menuEl.offsetHeight || 226;
       const left = Math.max(8, Math.min(vw - 224, Math.round(px)));
-      const top = py > vh - 240 ? Math.max(8, Math.round(py - 226)) : Math.max(8, Math.round(py + 6));
+      const top = py + 6 + mh > vh - 8 ? Math.max(8, Math.round(py - mh)) : Math.max(8, Math.round(py + 6));
       menuEl.style.left = `${left}px`;
       menuEl.style.top = `${top}px`;
-      syncHostDisplay();
     }
 
     function closeMenu() {

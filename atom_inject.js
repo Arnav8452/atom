@@ -51,7 +51,8 @@
   let skin = skinNames.includes(DEFAULT_SKIN) ? DEFAULT_SKIN : (skinNames.includes(savedSkin) ? savedSkin : (skinNames.includes(FIRST_SKIN) ? FIRST_SKIN : skinNames[0]));
   const savedAlign = readStorage("atom.align");
   let align = savedAlign === "left" ? "left" : "right";
-  const cSc = (v) => (v = parseFloat(v), isFinite(v) ? M.round(M.min(2, M.max(0.5, v)) * 100) / 100 : 1);
+  const smoothFor = (n) => !/^(?:v2(?:-wardrobe)?|mad-scientist)(?:@|$)/.test(n || "");
+  const cSc = (v) => (v = parseFloat(v), isFinite(v) ? M.round(M.min(3, M.max(0.5, v)) * 100) / 100 : 1);
   let scale = cSc(readStorage("atom.scale")), subScale = cSc(readStorage("atom.subScale"));
   const setSizes = (a, b) => {
     if (a != null) writeStorage("atom.scale", `${scale = cSc(a)}`);
@@ -811,7 +812,7 @@
       canvas.style.width = `${w / dpr}px`;
       canvas.style.height = `${h / dpr}px`;
     }
-    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingEnabled = smoothFor(swarmApi?.leadSkin?.() || skin);
     ctx.imageSmoothingQuality = "low";
     ctx.clearRect(0, 0, w, h);
 
@@ -931,8 +932,8 @@
       hideHost();
       return;
     }
-    const baseW = M.min(SIZE.max, M.max(SIZE.min, r.width * SIZE.ofBar)) * scale;
-    const width = M.round(baseW * (swarmApi ? swarmApi.scale() : 1));
+    const baseW = M.min(SIZE.max, M.max(SIZE.min, r.width * SIZE.ofBar));
+    const width = M.round(baseW * scale * (swarmApi ? swarmApi.scale() : 1));
     const height = (width * sheet.h) / sheet.w;
 
     // Lightweight modal occlusion check (avoids elementFromPoint forced reflows).
@@ -1031,7 +1032,7 @@
       labApi = factory({
         host, skinNames, getSkin: () => skin, selectSkin: setSkin,
         getAlign: () => align, toggleAlign, canDance: () => !(moodBlocksDance() || limitSleep),
-        getSizes: () => [scale, subScale], setSizes,
+        getSizes: () => [scale, subScale], setSizes, smoothFor,
         dance: triggerDance, getSheet: (n, st) => (sheets[n] && (sheets[n][st] || sheets[n].idle)) || null,
         onClose: () => { if (labReq === "lab") labReq = null; },
       });
@@ -1048,7 +1049,7 @@
         getSheet: (st, sk) => sheets[sk || skin]?.[st] || null,
         curSheet: () => (sheet ? { sheet, frame, state: playing } : null),
         skin: () => skin, mood: () => mood, ensureMood: ensureMoodBitmap,
-        subScale: () => subScale,
+        mainScale: () => scale, subScale: () => subScale, smoothFor,
         drawSheet: drawSheetFrame, loopRange, place, scheduleTick,
         refresh: (withCurtain) => {
           if (!activated || !playing) return;

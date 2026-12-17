@@ -1006,7 +1006,8 @@
         return;
       }
 
-      const padTop = 36;
+      const [, bH] = bucketDims(baseW);
+      const padTop = 36 + Math.max(0, Math.ceil(Math.max(miniH, bH) - mainH));
       const minX = typeof hostX === "number" ? r.left - hostX - 12 : -320;
       const maxX = typeof hostX === "number" ? r.right - hostX + 12 : mainW + 320;
       const fxW = Math.max(mainW + 40, Math.round(maxX - minX));
@@ -1322,7 +1323,7 @@
       m.canvas.style.transform = `translate(${Math.round(x + errDx)}px, ${y}px) scale(${sc.toFixed(3)})`;
       m.canvas.style.opacity = m.occluded ? "0" : alpha.toFixed(3);
 
-      m.ctx.imageSmoothingEnabled = true;
+      m.ctx.imageSmoothingEnabled = bridge.smoothFor ? bridge.smoothFor(sInfo.skin) : true;
       m.ctx.imageSmoothingQuality = "low";
       m.ctx.clearRect(0, 0, pw, ph);
       if (isWalkingNow) {
@@ -1368,7 +1369,8 @@
           const prev = curScale;
           curScale += (tgtScale - curScale) * (1 - Math.exp(-dt / 120));
           if (Math.abs(tgtScale - curScale) <= 0.002) curScale = tgtScale;
-          if (!layout || Math.round(layout.baseW * curScale) !== Math.round(layout.baseW * prev)) {
+          const mainBaseW = layout ? layout.baseW * (typeof bridge.mainScale === "function" ? bridge.mainScale() : 1) : 0;
+          if (!layout || Math.round(mainBaseW * curScale) !== Math.round(mainBaseW * prev)) {
             bridge.place(true);
           }
         } else {
