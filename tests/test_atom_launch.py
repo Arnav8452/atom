@@ -692,6 +692,58 @@ class AtomBridgeTests(unittest.TestCase):
             atom2 = atom_launch.Atom(FakeCdp(), state=atom_launch.StateReader(self.home), assets_dir=only_atom)
             self.assertEqual(atom2.first_skin, "atom")
 
+    def test_size_prefs_persist_across_restarts_and_skin_switches(self) -> None:
+        assets = self._two_skin_assets()
+        atom_launch.save_prefs(self.home, {"skin": "atom"})
+        cdp = FakeCdp()
+        atom = atom_launch.Atom(cdp, state=atom_launch.StateReader(self.home), assets_dir=assets)
+        atom.handle({"method": "Target.targetCreated",
+                     "params": {"targetInfo": {"targetId": "t1", "type": "page", "url": "http://127.0.0.1:43210/"}}})
+        attach_id = cdp.sent[-1][3]
+        cdp.sent.clear()
+        atom.handle({"id": attach_id, "result": {"sessionId": "s1"}})
+        add_id = next(i for m, _, _, i in cdp.sent if m == "Page.addScriptToEvaluateOnNewDocument")
+        first_probe = next(i for m, p, _, i in cdp.sent if p.get("expression", "").startswith("window.__atom?{n:"))
+        atom.handle({"id": add_id, "result": {"identifier": "script-1"}})
+        atom.handle({"id": first_probe, "result": {"result": {"value": {"n": "atom", "sz": [1.0, 1.0], "f": 1}}}})
+
+        # 1. User adjusts Main & Subagent sliders -> saved to prefs.json, script updated, reload script re-registered
+        self._probe(atom, cdp, {"n": None, "sz": [1.5, 1.8], "f": 0})
+        prefs = atom_launch.load_prefs(self.home)
+        self.assertEqual(prefs, {"skin": "atom", "scale": 1.5, "subScale": 1.8})
+        added = [p["source"] for m, p, _, _ in cdp.sent if m == "Page.addScriptToEvaluateOnNewDocument"]
+        self.assertTrue(added and "const DEFAULT_SCALE=1.5;" in added[-1] and "const DEFAULT_SUB_SCALE=1.8;" in added[-1])
+
+        # 2. Restarting Atom loads saved_scale and saved_sub_scale from prefs.json and inlines them
+        atom2 = atom_launch.Atom(FakeCdp(), state=atom_launch.StateReader(self.home), assets_dir=assets)
+        self.assertEqual(atom2.saved_scale, 1.5)
+        self.assertEqual(atom2.saved_sub_scale, 1.8)
+        self.assertIn("const DEFAULT_SCALE=1.5;", atom2.script)
+        self.assertIn("const DEFAULT_SUB_SCALE=1.8;", atom2.script)
+
+        # 3. Switching skin preserves scale and subScale in prefs.json
+        atom2.sessions["t1"] = "s1"
+        atom2.ready_sessions.add("s1")
+        self._probe(atom2, atom2.cdp, {"n": "cyber", "sz": [1.5, 1.8], "f": 0})
+        self.assertEqual(atom_launch.load_prefs(self.home), {"skin": "cyber", "scale": 1.5, "subScale": 1.8})
+
+        # 4. A second open session reporting its unchanged [1.0, 1.0] does not clobber saved sizes
+        atom2.sessions["t2"] = "s2"
+        atom2.ready_sessions.add("s2")
+        atom2.last_resync["s2"] = time.monotonic() - (atom_launch.RESYNC_SEC + 1.0)
+        atom2.cdp.sent.clear()
+        atom2.poll()
+        p_s2 = next(
+            i for m, p, s, i in atom2.cdp.sent
+            if m == "Runtime.evaluate" and s == "s2" and p.get("expression", "").startswith("window.__atom?{n:")
+        )
+        atom2.handle({"id": p_s2, "result": {"result": {"value": {"n": None, "sz": [1.0, 1.0], "f": 1}}}})
+        self.assertEqual(atom_launch.load_prefs(self.home), {"skin": "cyber", "scale": 1.5, "subScale": 1.8})
+
+        # 5. Resetting sizes back to [1.0, 1.0] on s1 updates prefs.json to 1.0
+        self._probe(atom2, atom2.cdp, {"n": None, "sz": [1.0, 1.0], "f": 0})
+        self.assertEqual(atom_launch.load_prefs(self.home), {"skin": "cyber", "scale": 1.0, "subScale": 1.0})
+
 
 class WsCdpTests(unittest.TestCase):
     def test_ws_framing_masking_ping_and_close(self) -> None:

@@ -5,6 +5,8 @@
 
   const SKIN_NAMES = __ATOM_SKIN_NAMES__;
   const DEFAULT_SKIN = "__ATOM_DEFAULT_SKIN__";
+  const DEFAULT_SCALE = __ATOM_DEFAULT_SCALE__;
+  const DEFAULT_SUB_SCALE = __ATOM_DEFAULT_SUB_SCALE__;
   const SIZE = { min: 72, max: 132, ofBar: 0.09 };
   const INSET = 20;
   const SINK = 0.015;
@@ -53,7 +55,7 @@
   let align = savedAlign === "left" ? "left" : "right";
   const smoothFor = (n) => !/^(?:v2(?:-wardrobe)?|mad-scientist)(?:@|$)/.test(n || "");
   const cSc = (v) => (v = parseFloat(v), isFinite(v) ? M.round(M.min(3, M.max(0.5, v)) * 100) / 100 : 1);
-  let scale = cSc(readStorage("atom.scale")), subScale = cSc(readStorage("atom.subScale"));
+  let scale = cSc(readStorage("atom.scale") ?? DEFAULT_SCALE), subScale = cSc(readStorage("atom.subScale") ?? DEFAULT_SUB_SCALE);
   const setSizes = (a, b) => {
     if (a != null) writeStorage("atom.scale", `${scale = cSc(a)}`);
     if (b != null) writeStorage("atom.subScale", `${subScale = cSc(b)}`);
