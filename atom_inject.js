@@ -55,7 +55,7 @@
   let align = savedAlign === "left" ? "left" : "right";
   const smoothFor = (n) => !/^(?:v2(?:-wardrobe)?|mad-scientist)(?:@|$)/.test(n || "");
   const cSc = (v) => (v = parseFloat(v), isFinite(v) ? M.round(M.min(3, M.max(0.5, v)) * 100) / 100 : 1);
-  let scale = cSc(DEFAULT_SCALE ?? readStorage("atom.scale")), subScale = cSc(DEFAULT_SUB_SCALE ?? readStorage("atom.subScale"));
+  let scale = cSc(readStorage("atom.scale") ?? DEFAULT_SCALE), subScale = cSc(readStorage("atom.subScale") ?? DEFAULT_SUB_SCALE);
   const setSizes = (a, b) => {
     if (a != null) writeStorage("atom.scale", `${scale = cSc(a)}`);
     if (b != null) writeStorage("atom.subScale", `${subScale = cSc(b)}`);
