@@ -15,6 +15,8 @@ function makeHarness({
   preDom = false,
   skinNames = ["atom"],
   defaultSkin = "",
+  defaultScale = null,
+  defaultSubScale = null,
   initialStorage = null,
   imageSize = { w: 200, h: 160 },
   onSeedPixels = null,
@@ -313,7 +315,9 @@ function makeHarness({
 
   const source = INJECT_SRC
     .replace("const SKIN_NAMES = __ATOM_SKIN_NAMES__;", `const SKIN_NAMES = ${JSON.stringify(skinNames)};`)
-    .replace('"__ATOM_DEFAULT_SKIN__"', JSON.stringify(defaultSkin));
+    .replace('"__ATOM_DEFAULT_SKIN__"', JSON.stringify(defaultSkin))
+    .replace("__ATOM_DEFAULT_SCALE__", JSON.stringify(defaultScale))
+    .replace("__ATOM_DEFAULT_SUB_SCALE__", JSON.stringify(defaultSubScale));
   vm.runInNewContext(source, windowObj);
 
   async function flushMicrotasks() {
@@ -2615,4 +2619,32 @@ test("right-click menu bottom-edge flip uses actual menuEl.offsetHeight with 226
   h.window.__atom.openMenu(300, 600);
   assert.equal(menuEl.style.top, "374px");
   h.window.__atom.destroy();
+});
+
+test("injected DEFAULT_SCALE and DEFAULT_SUB_SCALE restore sizes on fresh origin and override stale storage", () => {
+  // Fresh origin (empty localStorage) restores injected defaults
+  const h1 = makeHarness({ defaultScale: 1.65, defaultSubScale: 0.75 });
+  assert.equal(h1.window.__atom.state.scale, 1.65);
+  assert.equal(h1.window.__atom.state.subScale, 0.75);
+  h1.window.__atom.destroy();
+
+  // Injected defaults win over stale localStorage values
+  const h2 = makeHarness({
+    defaultScale: 2.1,
+    defaultSubScale: 1.4,
+    initialStorage: { "atom.scale": "0.8", "atom.subScale": "0.9" },
+  });
+  assert.equal(h2.window.__atom.state.scale, 2.1);
+  assert.equal(h2.window.__atom.state.subScale, 1.4);
+  h2.window.__atom.destroy();
+
+  // Null defaults fall back to localStorage
+  const h3 = makeHarness({
+    defaultScale: null,
+    defaultSubScale: null,
+    initialStorage: { "atom.scale": "1.25", "atom.subScale": "1.6" },
+  });
+  assert.equal(h3.window.__atom.state.scale, 1.25);
+  assert.equal(h3.window.__atom.state.subScale, 1.6);
+  h3.window.__atom.destroy();
 });
