@@ -2621,21 +2621,21 @@ test("right-click menu bottom-edge flip uses actual menuEl.offsetHeight with 226
   h.window.__atom.destroy();
 });
 
-test("injected DEFAULT_SCALE and DEFAULT_SUB_SCALE restore sizes on fresh origin and override stale storage", () => {
+test("injected DEFAULT_SCALE and DEFAULT_SUB_SCALE restore sizes on fresh origin while localStorage wins when present", () => {
   // Fresh origin (empty localStorage) restores injected defaults
   const h1 = makeHarness({ defaultScale: 1.65, defaultSubScale: 0.75 });
   assert.equal(h1.window.__atom.state.scale, 1.65);
   assert.equal(h1.window.__atom.state.subScale, 0.75);
   h1.window.__atom.destroy();
 
-  // Injected defaults win over stale localStorage values
+  // localStorage wins over injected defaults so reload within probe window keeps recent changes
   const h2 = makeHarness({
     defaultScale: 2.1,
     defaultSubScale: 1.4,
     initialStorage: { "atom.scale": "0.8", "atom.subScale": "0.9" },
   });
-  assert.equal(h2.window.__atom.state.scale, 2.1);
-  assert.equal(h2.window.__atom.state.subScale, 1.4);
+  assert.equal(h2.window.__atom.state.scale, 0.8);
+  assert.equal(h2.window.__atom.state.subScale, 0.9);
   h2.window.__atom.destroy();
 
   // Null defaults fall back to localStorage
