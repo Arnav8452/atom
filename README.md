@@ -1,17 +1,17 @@
 # Arnav8452/atom traffic
 
-Saved daily by `.github/workflows/traffic.yml` on main. Updated 2026-12-25.
+Saved daily by `.github/workflows/traffic.yml` on main. Updated 2026-12-26.
 
 | Since 2026-11-24 | Total |
 |---|---|
-| Views | 2107 |
-| Unique visitors, summed per day | 1025 |
-| Clones (installs) | 2612 |
-| Unique cloners, summed per day | 1335 |
+| Views | 2132 |
+| Unique visitors, summed per day | 1045 |
+| Clones (installs) | 2659 |
+| Unique cloners, summed per day | 1365 |
 | Stars | 94 |
 | Forks | 10 |
 
-**Last 14 days (GitHub's de-duplicated count):** 187 unique visitors, 320 unique cloners.
+**Last 14 days (GitHub's de-duplicated count):** 192 unique visitors, 335 unique cloners.
 
 The per-day sums count a person again on every day they come back, so they run higher than the true number of people; GitHub only de-duplicates within its 14-day window (`window_14d.csv` keeps that figure for every day).
 
